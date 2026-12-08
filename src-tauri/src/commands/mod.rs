@@ -2,6 +2,7 @@ pub(crate) mod activity;
 pub(crate) mod catalog;
 pub(crate) mod customers;
 pub(crate) mod documents;
+pub(crate) mod insights;
 pub(crate) mod journal;
 pub(crate) mod pos;
 pub(crate) mod registers;

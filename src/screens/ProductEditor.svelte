@@ -19,8 +19,8 @@
   import MoneyInput from '../lib/ui/MoneyInput.svelte';
   import QtyInput from '../lib/ui/QtyInput.svelte';
 
-  let { id = router.params.id ? Number(router.params.id) : null, onsaved = () => navigate('products'), onclose = () => navigate('products') }:
-    { id?: number | null; onsaved?: () => void; onclose?: () => void } = $props();
+  let { id = router.params.id ? Number(router.params.id) : null, onsaved = () => navigate('products'), embedded = false, onclose = () => navigate('products') }:
+    { id?: number | null; embedded?: boolean; onsaved?: () => void; onclose?: () => void } = $props();
   const editorId = $props.id();
   let product = $state<Omit<Product, 'id' | 'stockQty'>>({ sku: '', name: '', unit: '', taxRate: 0, cost: 0, minStock: 0, active: true, categoryId: null, prices: [], barcodes: [] });
   let levels = $state<PriceLevel[]>([]);
@@ -65,7 +65,7 @@
 </script>
 
 <section aria-label={t(id === null ? 'products.new' : 'products.edit')}>
-  <header class="page-header"><h2>{t(id === null ? 'products.new' : 'products.edit')}</h2><button class="icon-button" title={t('common.close')} aria-label={t('common.close')} disabled={pending} onclick={onclose}><X size={18} /></button></header>
+  {#if !embedded}<header class="page-header"><h2>{t(id === null ? 'products.new' : 'products.edit')}</h2><button class="icon-button" title={t('common.close')} aria-label={t('common.close')} disabled={pending} onclick={onclose}><X size={18} /></button></header>{/if}
   {#if error}<p class="alert error" role="alert">{error}</p>{/if}
   {#if saved}<p class="alert success" role="status">{t('common.saved')}</p>{/if}
   {#if loading}<p role="status">{t('common.loading')}</p>{:else if !ready}<button onclick={() => void load()}>{t('common.retry')}</button>{:else}

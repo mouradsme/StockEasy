@@ -98,6 +98,9 @@ def run(url, executable):
                 page.get_by_label(text("login", "username"), exact=True).fill("ui-admin")
                 page.get_by_label(text("login", "password"), exact=True).fill(password)
                 page.get_by_role("button", name=text("login", "submit"), exact=True).click()
+                expect(page.get_by_role("heading", name=text("dashboard", "title"), exact=True)).to_be_visible()
+                page.screenshot(path=str(OUTPUT / "dashboard-empty.png"), full_page=True)
+                page.get_by_role("button", name=text("nav", "pos"), exact=True).click()
                 expect(page.get_by_role("heading", name=text("pos", "title"), exact=True)).to_be_visible()
                 print("PASS setup and login")
 
@@ -118,7 +121,8 @@ def run(url, executable):
                 print("PASS product and initial stock")
 
                 page.get_by_role("button", name=text("nav", "registers"), exact=True).click()
-                page.get_by_role("button", name=f'{text("registers", "select")} Register 1', exact=True).click()
+                select = page.get_by_role("button", name=f'{text("registers", "select")} Register 1', exact=True)
+                expect(select).to_be_disabled()  # the default register is selected automatically
                 page.get_by_role("button", name=text("registers", "open"), exact=True).click()
                 dialog = page.get_by_role("dialog", name=text("registers", "open"), exact=True)
                 dialog.get_by_label(text("registers", "openingFloat"), exact=True).fill("500.00")

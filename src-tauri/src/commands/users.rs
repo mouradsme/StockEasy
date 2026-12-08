@@ -92,7 +92,7 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
                 common::text(name, 100)?;
                 connection.execute("INSERT INTO price_levels(name,position,is_default) VALUES(?,?,?)", params![name.trim(), position as i64, position == 0])?;
             }
-            connection.execute("INSERT INTO registers(name) VALUES(?)", [input.register_name.trim()])?;
+            connection.execute("INSERT INTO registers(name,is_default) VALUES(?,1)", [input.register_name.trim()])?;
             connection.execute("INSERT INTO users(username,display_name,password_hash,role_id,language) VALUES(?,?,?,?,?)", params![input.username.trim(), input.display_name.trim(), password_hash, admin_role, input.language])?;
             let id = connection.last_insert_rowid();
             Ok(json!({ "id": id }))

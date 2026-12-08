@@ -46,8 +46,8 @@ fn report(connection: &Connection, session_id: i64, user: &Session) -> Result<Va
 pub fn handle(connection: &Connection, command: &str, payload: &Value, user: &Session) -> Result<Value> {
     match command {
         "list_registers" => {
-            let mut statement = connection.prepare("SELECT id,name,active FROM registers ORDER BY name,id")?;
-            let mut registers = statement.query_map([], |row| Ok(Register { id: row.get(0)?, name: row.get(1)?, active: row.get(2)?, open_session: None }))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut statement = connection.prepare("SELECT id,name,active,is_default FROM registers ORDER BY is_default DESC,name,id")?;
+            let mut registers = statement.query_map([], |row| Ok(Register { id: row.get(0)?, name: row.get(1)?, active: row.get(2)?, is_default: row.get(3)?, open_session: None }))?.collect::<rusqlite::Result<Vec<_>>>()?;
             for register in &mut registers { register.open_session = current(connection, register.id)?; }
             common::encode(registers)
         }
@@ -58,14 +58,31 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, user: &Se
             common::encode(current(connection, input.register_id)?)
         }
         "save_register" => {
-            #[derive(Deserialize)] struct Input { id: Option<i64>, name: String, active: bool }
+            #[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct Input { id: Option<i64>, name: String, active: bool, #[serde(default)] is_default: bool }
             let input: Input = common::decode(payload)?;
             common::text(&input.name, 100)?;
+            if input.is_default && !input.active { return Err(AppError::conflict("errors.defaultRegister")); }
             let id = if let Some(id) = input.id {
+                let was_default: bool = connection.query_row("SELECT is_default FROM registers WHERE id=?", [id], |row| row.get(0))?;
+                if was_default && !input.active { return Err(AppError::conflict("errors.defaultRegister")); }
                 if !input.active && current(connection, id)?.is_some() { return Err(AppError::conflict("errors.registerOpen")); }
-                common::changed(connection.execute("UPDATE registers SET name=?,active=? WHERE id=?", params![input.name.trim(), input.active, id])?)?; id
-            } else { connection.execute("INSERT INTO registers(name,active) VALUES(?,?)", params![input.name.trim(), input.active])?; connection.last_insert_rowid() };
+                if input.is_default { connection.execute("UPDATE registers SET is_default=0 WHERE id!=?", [id])?; }
+                common::changed(connection.execute("UPDATE registers SET name=?,active=?,is_default=MAX(is_default,?) WHERE id=?", params![input.name.trim(), input.active, input.is_default, id])?)?; id
+            } else {
+                if input.is_default { connection.execute("UPDATE registers SET is_default=0", [])?; }
+                let first: bool = connection.query_row("SELECT NOT EXISTS(SELECT 1 FROM registers WHERE is_default=1)", [], |row| row.get(0))?;
+                connection.execute("INSERT INTO registers(name,active,is_default) VALUES(?,?,?)", params![input.name.trim(), input.active, input.is_default || first])?; connection.last_insert_rowid()
+            };
             Ok(json!({ "id": id }))
+        }
+        "delete_register" => {
+            let id = common::id(payload)?;
+            let is_default: bool = connection.query_row("SELECT is_default FROM registers WHERE id=?", [id], |row| row.get(0))?;
+            if is_default { return Err(AppError::conflict("errors.defaultRegister")); }
+            let used: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM register_sessions WHERE register_id=?)", [id], |row| row.get(0))?;
+            if used { return Err(AppError::conflict("errors.registerInUse")); }
+            common::changed(connection.execute("DELETE FROM registers WHERE id=?", [id])?)?;
+            Ok(Value::Null)
         }
         "register_open" => {
             #[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct Input { register_id: i64, opening_float: i64 }

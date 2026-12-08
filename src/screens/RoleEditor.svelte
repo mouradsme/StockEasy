@@ -2,7 +2,7 @@
   export interface Role { id: number; name: string; isAdmin: boolean; permissions: string[] }
   export const permissionNames = [
     'pos.sell', 'pos.discount', 'pos.price_override', 'pos.refund', 'products.view', 'products.edit', 'products.delete',
-    'prices.edit', 'customers.edit', 'stock.view', 'stock.adjust', 'stock.receive', 'documents.view', 'documents.create',
+    'prices.edit', 'customers.edit', 'customers.debts', 'dashboard.view', 'stock.view', 'stock.adjust', 'stock.receive', 'documents.view', 'documents.create',
     'documents.validate', 'documents.cancel', 'journal.view', 'journal.activity', 'registers.operate', 'registers.manage',
     'templates.edit', 'users.manage', 'settings.edit'
   ];
@@ -16,8 +16,8 @@
   import { t } from '../lib/i18n.svelte';
   import { can, session, type Session } from '../lib/session.svelte';
   import { navigate, router } from '../lib/router.svelte';
-  let { id = router.params.id ? Number(router.params.id) : null, onsaved = () => navigate('users'), onclose = () => navigate('users') }:
-    { id?: number | null; onsaved?: () => void; onclose?: () => void } = $props();
+  let { id = router.params.id ? Number(router.params.id) : null, onsaved = () => navigate('users'), embedded = false, onclose = () => navigate('users') }:
+    { id?: number | null; embedded?: boolean; onsaved?: () => void; onclose?: () => void } = $props();
   let name = $state('');
   let permissions = $state<string[]>([]);
   let isAdmin = $state(false);
@@ -53,7 +53,7 @@
 </script>
 
 <section>
-  <header class="page-header"><h2>{t(id === null ? 'users.newRole' : 'users.editRole')}</h2><button class="icon-button" title={t('common.close')} aria-label={t('common.close')} disabled={pending} onclick={onclose}><X size={18} /></button></header>
+  {#if !embedded}<header class="page-header"><h2>{t(id === null ? 'users.newRole' : 'users.editRole')}</h2><button class="icon-button" title={t('common.close')} aria-label={t('common.close')} disabled={pending} onclick={onclose}><X size={18} /></button></header>{/if}
   {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if saved}<p class="alert success" role="status">{t('common.saved')}</p>{/if}
   {#if loading}<p role="status">{t('common.loading')}</p>{:else if !ready}<button onclick={() => void load()}>{t('common.retry')}</button>{:else}
     <form onsubmit={save}>

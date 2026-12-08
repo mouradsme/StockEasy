@@ -9,6 +9,7 @@
   import { setting } from '../lib/settings.svelte';
   import type { DocumentKind } from '../lib/print';
   import DocumentEditor from './DocumentEditor.svelte';
+  import { router } from '../lib/router.svelte';
 
   let { kind }: { kind?: DocumentKind } = $props();
   function fixed(value: number) { return formatFixed(value, Number(setting('currency.decimals', '2'))); }
@@ -58,6 +59,12 @@
       if (allowed) void load();
     });
     return () => { revision++; };
+  });
+
+  $effect(() => {
+    const id = Number(router.params.id);
+    const target = router.params.kind as DocumentKind;
+    if (Number.isSafeInteger(id) && id > 0 && kinds.includes(target)) untrack(() => { editor = { id, kind: target, sourceDocumentId: null, key: ++editorKey }; });
   });
 
   function create() {

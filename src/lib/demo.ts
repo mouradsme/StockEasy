@@ -103,3 +103,47 @@ export const demoCompany: Record<string, string> = {
   'company.nif': '000216009988776',
   'company.rc': '16/00-9988776B22',
 };
+
+export interface DemoSalesResult { documents: number; debts: number; skipped: boolean }
+
+/** Creates three months of delivery notes with full, partial and missing payments, plus a few customer debts. */
+export async function loadDemoSales(): Promise<DemoSalesResult> {
+  const marker = 'Démo';
+  const existing = await execute<{ total: number }>('list_documents', { query: marker, limit: 1, offset: 0 });
+  if (existing.total > 0) return { documents: 0, debts: 0, skipped: true };
+  const catalog = await execute<{ rows: { id: number; prices: { priceLevelId: number; price: number }[] }[] }>('search_products', { query: '', categoryId: null, includeInactive: false, limit: 100, offset: 0 });
+  const people = await execute<{ rows: { id: number; priceLevelId: number | null }[] }>('list_customers', { query: '', limit: 100, offset: 0 });
+  const levels = await execute<Level[]>('list_price_levels');
+  const retail = (levels.find(level => level.isDefault) ?? levels[0]).id;
+  if (!catalog.rows.length || !people.rows.length) return { documents: 0, debts: 0, skipped: true };
+  let seed = 7;
+  const random = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const pick = <T,>(items: T[]) => items[Math.floor(random() * items.length)];
+  const day = (offset: number) => { const date = new Date(); date.setDate(date.getDate() - offset); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  const result: DemoSalesResult = { documents: 0, debts: 0, skipped: false };
+  for (let index = 0; index < 48; index++) {
+    const customer = pick(people.rows);
+    const level = customer.priceLevelId ?? retail;
+    const chosen = new Map<number, number>();
+    const count = 1 + Math.floor(random() * 4);
+    for (let line = 0; line < count; line++) { const product = pick(catalog.rows); chosen.set(product.id, (chosen.get(product.id) ?? 0) + (1 + Math.floor(random() * 2)) * 1000); }
+    const lines = [...chosen].map(([productId, qty]) => {
+      const product = catalog.rows.find(item => item.id === productId)!;
+      return { productId, qty, unitPrice: product.prices.find(price => price.priceLevelId === level)?.price ?? product.prices[0]?.price ?? 0, discount: 0 };
+    });
+    try {
+      const kind = random() < 0.6 ? 'delivery' : 'invoice';
+      const { id } = await execute<{ id: number }>('save_document', { id: null, kind, date: day(Math.floor(random() * 88)), customerId: customer.id, priceLevelId: level, discount: 0, note: marker, lines });
+      await execute('validate_document', { id });
+      const document = await execute<{ totalTtc: number }>('get_document', { id });
+      const roll = random();
+      const amount = roll < 0.65 ? document.totalTtc : roll < 0.85 ? Math.floor(document.totalTtc / 2) : 0;
+      if (amount > 0) await execute('add_payment', { documentId: id, method: pick(['cash', 'cash', 'transfer', 'cheque']), amount, sessionId: null });
+      result.documents++;
+    } catch { /* not enough stock for this basket: skip it */ }
+  }
+  for (const [offset, amount, reason] of [[45, 150000, 'Acompte sur commande'], [12, 2500, 'Monnaie à rendre'], [3, 40000, 'Retour marchandise']] as const) {
+    try { await execute('save_debt', { id: null, customerId: pick(people.rows).id, direction: 'weOwe', amount, reason, date: day(offset) }); result.debts++; } catch { /* missing permission */ }
+  }
+  return result;
+}

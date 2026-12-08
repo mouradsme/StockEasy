@@ -76,7 +76,7 @@ fn migration_and_setup_are_atomic_without_default_credentials() {
     state.inspect(|connection| {
         assert_eq!(scalar(connection, "SELECT COUNT(*) FROM users"), 0);
         assert_eq!(scalar(connection, "SELECT COUNT(*) FROM roles"), 0);
-        assert_eq!(scalar(connection, "PRAGMA user_version"), 1);
+        assert_eq!(scalar(connection, "PRAGMA user_version"), crate::db::LATEST);
         assert_eq!(scalar(connection, "PRAGMA foreign_keys"), 1);
         for table in ["settings", "roles", "role_permissions", "users", "categories", "price_levels", "products", "product_barcodes", "product_prices", "customers", "documents", "document_lines", "payments", "registers", "register_sessions", "cash_movements", "stock_movements", "sequences", "print_templates", "activity_log"] {
             assert_eq!(connection.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", [table], |row| row.get::<_, i64>(0)).unwrap(), 1);
@@ -491,12 +491,12 @@ fn migration_is_idempotent_and_newer_databases_are_rejected() {
     crate::db::initialize(&mut connection).unwrap();
     connection.execute("UPDATE settings SET value='Persistent shop' WHERE key='company.name'", []).unwrap();
     crate::db::initialize(&mut connection).unwrap();
-    assert_eq!(scalar(&connection, "PRAGMA user_version"), 1);
+    assert_eq!(scalar(&connection, "PRAGMA user_version"), crate::db::LATEST);
     let company: String = connection.query_row("SELECT value FROM settings WHERE key='company.name'", [], |row| row.get(0)).unwrap();
     assert_eq!(company, "Persistent shop");
-    connection.pragma_update(None, "user_version", 2).unwrap();
+    connection.pragma_update(None, "user_version", crate::db::LATEST + 1).unwrap();
     assert_eq!(crate::db::initialize(&mut connection).unwrap_err().message, "errors.databaseVersion");
-    assert_eq!(scalar(&connection, "PRAGMA user_version"), 2);
+    assert_eq!(scalar(&connection, "PRAGMA user_version"), crate::db::LATEST + 1);
 }
 
 #[test]
@@ -511,5 +511,78 @@ fn recursive_json_number_checks_reject_fractional_and_unsafe_values() {
     let state = setup();
     fail(&state, "save_template", json!({"kind":"ticket","name":"Fractional","language":"fr","body":{"blocks":[],"margin":1.5},"isDefault":true}), "errors.invalid");
     assert_eq!(call(&state, "list_templates", json!({})), json!([]));
+    ledger(&state);
+}
+#[test]
+fn version_one_databases_migrate_with_a_default_register() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    connection.execute_batch(include_str!("db/migrations/0001_init.sql")).unwrap();
+    connection.execute_batch("INSERT INTO registers(name) VALUES('B'),('A'); PRAGMA user_version=1;").unwrap();
+    crate::db::initialize(&mut connection).unwrap();
+    assert_eq!(scalar(&connection, "SELECT id FROM registers WHERE is_default=1"), 1);
+    assert_eq!(scalar(&connection, "SELECT COUNT(*) FROM settings WHERE key IN ('stock.lowThreshold','customers.reminderDays','pos.autoPrint')"), 3);
+}
+
+#[test]
+fn default_register_cannot_be_deleted_or_disabled_and_can_move() {
+    let state = setup();
+    let registers = call(&state, "list_registers", json!({}));
+    assert_eq!(registers[0]["isDefault"], true);
+    let session = open(&state, 1, 0);
+    call(&state, "register_close", json!({"sessionId":session,"countedCash":0,"note":""}));
+    fail(&state, "delete_register", json!({"id":1}), "errors.defaultRegister");
+    fail(&state, "save_register", json!({"id":1,"name":"Main","active":false}), "errors.defaultRegister");
+    let second = call(&state, "save_register", json!({"name":"Second","active":true}))["id"].as_i64().unwrap();
+    call(&state, "save_register", json!({"id":second,"name":"Second","active":true,"isDefault":true}));
+    let registers = call(&state, "list_registers", json!({}));
+    assert_eq!(registers[0]["id"], second);
+    assert_eq!(registers.as_array().unwrap().iter().filter(|row| row["isDefault"] == true).count(), 1);
+    call(&state, "save_register", json!({"id":1,"name":"Main","active":false}));
+    let third = call(&state, "save_register", json!({"name":"Third","active":true}))["id"].clone();
+    call(&state, "delete_register", json!({"id":third}));
+    fail(&state, "delete_register", json!({"id":1}), "errors.registerInUse");
+}
+
+#[test]
+fn customer_balances_debts_reminders_and_low_stock() {
+    let state = setup();
+    let product_id = product(&state, "P", 1000, 10000);
+    let low = product(&state, "LOW", 100, 500);
+    call(&state, "save_settings", json!({"values":{"customers.reminderDays":"10","stock.lowThreshold":"20000"}}));
+    let customer = call(&state, "save_customer", json!({"name":"Owed","phone":"","priceLevelId":null}))["id"].as_i64().unwrap();
+    let old = (chrono::Local::now() - chrono::Duration::days(15)).format("%Y-%m-%d").to_string();
+    let invoice = call(&state, "save_document", json!({"kind":"invoice","date":old,"customerId":customer,"priceLevelId":1,"discount":0,"lines":[{"productId":product_id,"qty":2000,"unitPrice":1000,"discount":0}]}))["id"].as_i64().unwrap();
+    validate(&state, invoice);
+    let total = call(&state, "get_document", json!({"id":invoice}))["totalTtc"].as_i64().unwrap();
+    call(&state, "add_payment", json!({"documentId":invoice,"method":"cash","amount":500}));
+    let debt = call(&state, "save_debt", json!({"customerId":customer,"direction":"weOwe","amount":300,"reason":"deposit","date":common::today()}))["id"].as_i64().unwrap();
+    let detail = call(&state, "customer_detail", json!({"id":customer}));
+    assert_eq!(detail["balance"]["theyOwe"], total - 500);
+    assert_eq!(detail["balance"]["weOwe"], 300);
+    assert_eq!(detail["stats"]["count"], 1);
+    assert_eq!(detail["topProducts"][0]["qty"], 2000);
+    fail(&state, "settle_debt", json!({"debtId":debt,"amount":301,"method":"cash"}), "errors.debtOverpaid");
+    call(&state, "settle_debt", json!({"debtId":debt,"amount":100,"method":"cash"}));
+    fail(&state, "delete_debt", json!({"id":debt}), "errors.debtSettled");
+    fail(&state, "save_debt", json!({"id":debt,"customerId":customer,"direction":"weOwe","amount":50,"date":common::today()}), "errors.debtSettled");
+    let notes = call(&state, "notifications", json!({}));
+    assert_eq!(notes["debtCount"], 1);
+    assert_eq!(notes["debts"][0]["id"], invoice);
+    assert_eq!(notes["debts"][0]["days"], 15);
+    let lows: Vec<i64> = notes["stock"].as_array().unwrap().iter().map(|row| row["id"].as_i64().unwrap()).collect();
+    assert!(lows.contains(&low) && !lows.contains(&product_id));
+    assert_eq!(call(&state, "stock_list", json!({"lowOnly":true}))["total"], 1);
+    let balances = call(&state, "customer_balances", json!({}));
+    assert_eq!(balances["rows"][0]["weOwe"], 200);
+    assert_eq!(balances["rows"][0]["overdue"], 1);
+    let dashboard = call(&state, "dashboard", json!({"from":old,"to":common::today()}));
+    assert_eq!(dashboard["sales"]["net"], total);
+    assert_eq!(dashboard["receivables"]["theyOwe"], total - 500);
+    assert_eq!(dashboard["topProducts"][0]["productId"], product_id);
+    add_cashier(&state, "cashier"); login(&state, "cashier");
+    fail(&state, "dashboard", json!({"from":old,"to":common::today()}), "dashboard.view");
+    let notes = call(&state, "notifications", json!({}));
+    assert_eq!(notes["debtCount"], 0);
+    assert_eq!(notes["stockCount"], 1);
     ledger(&state);
 }

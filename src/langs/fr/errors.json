@@ -89,5 +89,9 @@
   "paymentLimit": "Le paiement dépasse le solde restant après les paiements existants et les avoirs validés.",
   "priceMissing": "Aucun prix n’est défini pour ce produit au tarif sélectionné.",
   "refundLimit": "Le retour ou le remboursement dépasse la quantité ou le montant encore admissible, ou aucun paiement lié ne peut être remboursé.",
-  "useCheckout": "Créez les tickets de vente depuis l’encaissement du point de vente."
+  "useCheckout": "Créez les tickets de vente depuis l’encaissement du point de vente.",
+  "debtSettled": "Cette dette a déjà des règlements",
+  "debtOverpaid": "Le montant dépasse le reste à régler",
+  "defaultRegister": "La caisse par défaut ne peut pas être supprimée ni désactivée",
+  "registerInUse": "Cette caisse a un historique : désactivez-la plutôt"
 }

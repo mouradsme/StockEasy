@@ -5,6 +5,7 @@
   import { errorMessage } from '../lib/errors';
   import { t, languages } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
   import UserEditor, { type User } from './UserEditor.svelte';
   import RoleEditor, { type Role } from './RoleEditor.svelte';
   let users = $state<User[]>([]);
@@ -44,8 +45,8 @@
 </script>
 
 <div class="page">
-  <header class="page-header"><h1>{t('users.title')}</h1>{#if !editing && can('users.manage')}<button class="primary" disabled={pending} onclick={() => edit(null)}><Plus size={18} />{t(tab === 'users' ? 'users.new' : 'users.newRole')}</button>{/if}</header>
-  {#if editing}{#key `${tab}-${selected}`}{#if tab === 'users'}<UserEditor id={selected} onclose={() => editing = false} onsaved={saved} />{:else}<RoleEditor id={selected} onclose={() => editing = false} onsaved={saved} />{/if}{/key}{:else}
+  <header class="page-header"><h1>{t('users.title')}</h1>{#if can('users.manage')}<button class="primary" disabled={pending} onclick={() => edit(null)}><Plus size={18} />{t(tab === 'users' ? 'users.new' : 'users.newRole')}</button>{/if}</header>
+  <Dialog bind:open={editing} wide={tab === 'roles'} title={t(tab === 'users' ? (selected === null ? 'users.new' : 'users.edit') : (selected === null ? 'users.newRole' : 'users.editRole'))}>{#if editing}{#key `${tab}-${selected}`}{#if tab === 'users'}<UserEditor embedded id={selected} onclose={() => editing = false} onsaved={saved} />{:else}<RoleEditor embedded id={selected} onclose={() => editing = false} onsaved={saved} />{/if}{/key}{/if}</Dialog>
     <nav class="tabs" aria-label={t('users.title')}><button class:active={tab === 'users'} aria-pressed={tab === 'users'} disabled={pending} onclick={() => { tab = 'users'; query = ''; page = 0; }}>{t('users.title')}</button><button class:active={tab === 'roles'} aria-pressed={tab === 'roles'} disabled={pending} onclick={() => { tab = 'roles'; query = ''; page = 0; }}>{t('users.roles')}</button></nav>
     <div class="toolbar section"><input class="search" aria-label={t('common.search')} placeholder={t('common.search')} bind:value={query} oninput={() => page = 0} /><button class="icon-button" title={t('common.refresh')} aria-label={t('common.refresh')} disabled={loading || pending} onclick={() => void load()}><RefreshCw size={18} /></button></div>
     {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if notice}<p class="alert success" role="status">{t(notice)}</p>{/if}
@@ -54,5 +55,4 @@
       {:else}<thead><tr><th>{t('common.name')}</th><th>{t('users.permissions')}</th><th>{t('common.actions')}</th></tr></thead><tbody>{#each filteredRoles.slice(page * 25, (page + 1) * 25) as role (role.id)}<tr><td>{role.name}</td><td>{#if role.isAdmin}<span class="badge success"><ShieldCheck size={14} />{t('users.allPermissions')}</span>{:else}{role.permissions.length}{/if}</td><td><div class="actions"><button class="icon-button" title={t('common.edit')} aria-label={`${t('common.edit')} ${role.name}`} disabled={pending} onclick={() => edit(role.id)}><Pencil size={16} /></button>{#if !role.isAdmin}<button class="icon-button danger" title={t('users.deleteRole')} aria-label={`${t('users.deleteRole')} ${role.name}`} disabled={pending} onclick={() => void remove(role)}><Trash2 size={16} /></button>{/if}</div></td></tr>{:else}<tr><td colspan="3" class="empty-state">{t('common.empty')}</td></tr>{/each}</tbody>{/if}</table></div>
       <footer class="pagination"><span>{t('common.results', { count })}</span><div class="button-group"><button class="icon-button" title={t('common.previous')} aria-label={t('common.previous')} disabled={page === 0 || pending} onclick={() => page--}><ChevronLeft size={18} /></button><span>{t('common.pageOf', { page: page + 1, total: Math.max(1, Math.ceil(count / 25)) })}</span><button class="icon-button" title={t('common.next')} aria-label={t('common.next')} disabled={(page + 1) * 25 >= count || pending} onclick={() => page++}><ChevronRight size={18} /></button></div></footer>
     {/if}
-  {/if}
 </div>

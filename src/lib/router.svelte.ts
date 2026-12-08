@@ -1,6 +1,6 @@
-export const routes = ['pos', 'registers', 'products', 'stock', 'documents', 'customers', 'journal', 'users', 'settings', 'templates', 'preferences'] as const;
+export const routes = ['dashboard', 'customer', 'pos', 'registers', 'products', 'stock', 'documents', 'customers', 'journal', 'users', 'settings', 'templates', 'preferences'] as const;
 export type Route = typeof routes[number];
-export const router = $state<{ current: Route; params: Record<string, string> }>({ current: 'pos', params: {} });
+export const router = $state<{ current: Route; params: Record<string, string> }>({ current: 'dashboard', params: {} });
 export const route = router;
 let navigationGuard: (() => boolean) | undefined;
 
@@ -20,7 +20,7 @@ function readHash(): void {
     history.replaceState(null, '', `#/${router.current}${previousQuery ? `?${previousQuery}` : ''}`);
     return;
   }
-  router.current = routes.includes(name as Route) ? name as Route : 'pos';
+  router.current = routes.includes(name as Route) ? name as Route : 'dashboard';
   router.params = Object.fromEntries(new URLSearchParams(query));
 }
 

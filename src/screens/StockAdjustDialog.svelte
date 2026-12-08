@@ -1,5 +1,5 @@
 <script module lang="ts">
-  export interface StockProduct { id: number; sku: string; name: string; unit: string; stockQty: number; minStock: number; cost: number }
+  export interface StockProduct { threshold: number; id: number; sku: string; name: string; unit: string; stockQty: number; minStock: number; cost: number }
 </script>
 
 <script lang="ts">

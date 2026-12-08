@@ -13,6 +13,7 @@ pub fn get(connection: &Connection, id: i64) -> Result<Value> {
 }
 
 pub fn handle(connection: &Connection, command: &str, payload: &Value) -> Result<Value> {
+    if command == "get_customer" { return get(connection, common::id(payload)?); }
     if command == "list_customers" {
         let input: common::Page = common::decode(payload)?;
         common::page(input.limit, input.offset)?;

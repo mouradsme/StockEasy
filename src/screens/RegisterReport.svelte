@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { printRegisterReport } from '../lib/printing';
   import { untrack } from 'svelte';
   import { Printer, RefreshCw } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -56,7 +57,7 @@
       if (request !== revision) return;
       totals = zReportData(next, settings.values, locale.code).document;
       report = next;
-      await printHtml(renderZReport(next, settings.values, locale.code));
+      await printRegisterReport(next, settings.values, locale.code);
     } catch (cause) { if (request === revision) { report = null; totals = null; error = formatError(cause); } }
     finally { printing = false; }
   }

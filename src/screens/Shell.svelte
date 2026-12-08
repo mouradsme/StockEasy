@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Store, ShoppingBasket, Wallet, Package, Boxes, Files, UsersRound, ChartNoAxesCombined, ShieldCheck, Settings2, Printer, SlidersHorizontal, LogOut, Activity, RefreshCw, PanelLeftClose, PanelLeftOpen } from 'lucide-svelte';
+  import { Store, ShoppingBasket, Wallet, Package, Boxes, Files, UsersRound, ChartNoAxesCombined, ShieldCheck, Settings2, Printer, SlidersHorizontal, LogOut, Activity, RefreshCw, PanelLeftClose, PanelLeftOpen, LayoutDashboard } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte';
   import { can, session, logout } from '../lib/session.svelte';
   import { router, navigate, confirmNavigation, type Route } from '../lib/router.svelte';
@@ -19,6 +19,9 @@
   import Settings from './Settings.svelte';
   import Templates from './Templates.svelte';
   import Preferences from './Preferences.svelte';
+  import Dashboard from './Dashboard.svelte';
+  import CustomerDetail from './CustomerDetail.svelte';
+  import NotificationCenter from './NotificationCenter.svelte';
   let loading = $state(true);
   let error = $state('');
   let cartDirty = $state(false);
@@ -28,6 +31,8 @@
   function readCollapsed() { try { return localStorage.getItem('stockeasy.sidebar') === 'collapsed'; } catch { return false; } }
   function toggleSidebar() { collapsed = !collapsed; try { localStorage.setItem('stockeasy.sidebar', collapsed ? 'collapsed' : 'expanded'); } catch {} }
   const groups = $derived([
+    { heading:'overview', items:[
+      { route:'dashboard', icon:LayoutDashboard, allowed:can('dashboard.view') } ] },
     { heading:'sales', items:[
       { route:'pos', icon:ShoppingBasket, allowed:can('pos.sell') },
       { route:'registers', icon:Wallet, allowed:can('registers.operate') || can('registers.manage') } ] },
@@ -36,7 +41,7 @@
       { route:'stock', icon:Boxes, allowed:can('stock.view') } ] },
     { heading:'management', items:[
       { route:'documents', icon:Files, allowed:can('documents.view') || can('documents.create') || can('stock.receive') },
-      { route:'customers', icon:UsersRound, allowed:can('customers.edit') },
+      { route:'customers', icon:UsersRound, allowed:can('customers.edit') || can('documents.view') || can('customers.debts') },
       { route:'journal', icon:ChartNoAxesCombined, allowed:can('journal.view') || can('journal.activity') } ] },
     { heading:'administration', items:[
       { route:'templates', icon:Printer, allowed:can('templates.edit') },
@@ -46,7 +51,9 @@
   ].map(group => ({ ...group, items:group.items.filter(item => item.allowed) })).filter(group => group.items.length));
   const menu = $derived(groups.flatMap(group => group.items));
   const initials = $derived((session.user?.displayName || session.user?.username || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toLocaleUpperCase()).join(''));
-  const page = $derived(menu.some(item => item.route === router.current) ? router.current : menu[0]?.route ?? 'preferences');
+  const customerPage = $derived(router.current === 'customer' && (can('documents.view') || can('customers.debts')));
+  const page = $derived(customerPage ? 'customer' : menu.some(item => item.route === router.current) ? router.current : menu[0]?.route ?? 'preferences');
+  const navPage = $derived(page === 'customer' ? 'customers' : page);
   async function initialize() {
     loading = true; error = '';
     try { await Promise.all([loadSettings(), refreshRegister()]); }
@@ -68,7 +75,7 @@
       {#each groups as group}
         <div class="nav-group">
           <span class="nav-heading" aria-hidden={collapsed}>{t(`nav.${group.heading}`)}</span>
-          {#each group.items as item}<button aria-current={page === item.route ? 'page' : undefined} title={collapsed ? t(`nav.${item.route}`) : undefined} onclick={() => navigate(item.route as Route)}><item.icon size={19}/><span class="nav-label">{t(`nav.${item.route}`)}</span></button>{/each}
+          {#each group.items as item}<button aria-current={navPage === item.route ? 'page' : undefined} title={collapsed ? t(`nav.${item.route}`) : undefined} onclick={() => navigate(item.route as Route)}><item.icon size={19}/><span class="nav-label">{t(`nav.${item.route}`)}</span></button>{/each}
         </div>
       {/each}
     </nav>
@@ -79,11 +86,13 @@
     </div>
   </aside>
   <main class="main-content">
-    <header class="topbar"><div class="topbar-title">{#if setting('company.name', '')}<span class="muted">{setting('company.name', '')}</span><span class="crumb-sep" aria-hidden="true">/</span>{/if}<strong>{t(`nav.${page}`)}</strong></div><button class="ghost register-pill" onclick={() => navigate('registers')} disabled={!can('registers.operate') && !can('registers.manage')}><Wallet size={17}/><span class:success={!!register.current} class="badge">{t(register.current ? 'registers.opened' : 'registers.noSession')}</span>{#if register.current}<span class="muted">{t('registers.session')} {register.current.id}</span>{/if}</button></header>
+    <header class="topbar"><div class="topbar-title">{#if setting('company.name', '')}<span class="muted">{setting('company.name', '')}</span><span class="crumb-sep" aria-hidden="true">/</span>{/if}<strong>{t(`nav.${navPage}`)}</strong></div><div class="topbar-actions"><NotificationCenter/><button class="ghost register-pill" onclick={() => navigate('registers')} disabled={!can('registers.operate') && !can('registers.manage')}><Wallet size={17}/><span class:success={!!register.current} class="badge">{t(register.current ? 'registers.opened' : 'registers.noSession')}</span>{#if register.current}<span class="muted">{t('registers.session')} {register.current.id}</span>{/if}</button></div></header>
     {#if error}<div class="page"><p class="alert error" role="alert">{error}</p><button onclick={initialize}><RefreshCw size={18}/>{t('common.retry')}</button></div>{/if}
     {#if loading}<p class="page" role="status">{t('common.loading')}</p>{:else if !error}
       {#if can('pos.sell')}<div hidden={page !== 'pos'}><Pos ondirty={value => cartDirty = value}/></div>{/if}
-      {#if page === 'registers'}<Registers/>
+      {#if page === 'dashboard'}<Dashboard/>
+      {:else if page === 'customer'}{#key router.params.id}<CustomerDetail/>{/key}
+      {:else if page === 'registers'}<Registers/>
       {:else if page === 'products'}<Products/>
       {:else if page === 'stock'}<Stock/>
       {:else if page === 'documents'}<Documents kind={!can('documents.view') && can('stock.receive') ? 'receipt' : undefined}/>
@@ -121,6 +130,7 @@
   .topbar-title { display:flex; align-items:center; gap:.5rem; min-width:0; font-size:.95rem; }
   .crumb-sep { color:var(--border); }
   .register-pill { gap:.5rem; }
+  .topbar-actions { display:flex; align-items:center; gap:.35rem; }
   .journal-tabs { padding-bottom:0; }
   @media (max-width: 850px) { .collapse-toggle, .user-chip { display:none; } .sidebar-footer { display:flex; } }
 </style>

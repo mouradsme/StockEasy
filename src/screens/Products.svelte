@@ -6,6 +6,7 @@
   import { t } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { fixed } from '../lib/money';
+  import Dialog from '../lib/ui/Dialog.svelte';
   import ProductEditor, { type Product, type Category, type PriceLevel } from './ProductEditor.svelte';
   import Categories from './Categories.svelte';
   import PriceLevels from './PriceLevels.svelte';
@@ -58,10 +59,8 @@
 </script>
 
 <div class="page">
-  <header class="page-header"><h1>{t('products.title')}</h1>{#if !editing && tab === 'products' && can('products.edit')}<button class="primary" disabled={pending} onclick={() => edit(null)}><Plus size={18} />{t('products.new')}</button>{/if}</header>
-  {#if editing}
-    {#key selected}<ProductEditor id={selected} onclose={() => editing = false} onsaved={() => { editing = false; notice = 'common.saved'; void load(); }} />{/key}
-  {:else}
+  <header class="page-header"><h1>{t('products.title')}</h1>{#if tab === 'products' && can('products.edit')}<button class="primary" disabled={pending} onclick={() => edit(null)}><Plus size={18} />{t('products.new')}</button>{/if}</header>
+  <Dialog bind:open={editing} wide title={t(selected === null ? 'products.new' : 'products.edit')}>{#if editing}{#key selected}<ProductEditor embedded id={selected} onclose={() => editing = false} onsaved={() => { editing = false; notice = 'common.saved'; void load(); }} />{/key}{/if}</Dialog>
     <nav class="tabs" aria-label={t('products.title')}><button aria-pressed={tab === 'products'} class:active={tab === 'products'} disabled={pending} onclick={() => switchTab('products')}>{t('products.title')}</button><button aria-pressed={tab === 'categories'} class:active={tab === 'categories'} disabled={pending} onclick={() => switchTab('categories')}>{t('products.categories')}</button><button aria-pressed={tab === 'levels'} class:active={tab === 'levels'} disabled={pending} onclick={() => switchTab('levels')}>{t('products.priceLevels')}</button></nav>
     {#if tab === 'categories'}<Categories />{:else if tab === 'levels'}<PriceLevels />{:else}
       <form class="toolbar section" onsubmit={(event) => { event.preventDefault(); void load(true); }}>
@@ -78,5 +77,4 @@
         <footer class="pagination"><span>{t('common.results', { count: total })}</span><div class="button-group"><button class="icon-button" title={t('common.previous')} aria-label={t('common.previous')} disabled={offset === 0 || pending} onclick={() => { offset -= limit; void load(); }}><ChevronLeft size={18} /></button><span>{t('common.pageOf', { page: Math.floor(offset / limit) + 1, total: Math.max(1, Math.ceil(total / limit)) })}</span><button class="icon-button" title={t('common.next')} aria-label={t('common.next')} disabled={offset + limit >= total || pending} onclick={() => { offset += limit; void load(); }}><ChevronRight size={18} /></button></div></footer>
       {/if}
     {/if}
-  {/if}
 </div>

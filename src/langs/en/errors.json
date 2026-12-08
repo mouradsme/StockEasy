@@ -89,5 +89,9 @@
   "paymentLimit": "The payment exceeds the outstanding balance after existing payments and validated credit notes.",
   "priceMissing": "No price is defined for this product at the selected price level.",
   "refundLimit": "The return or refund exceeds the remaining eligible quantity or amount, or has no linked payment to refund.",
-  "useCheckout": "Create sales tickets through the point-of-sale checkout."
+  "useCheckout": "Create sales tickets through the point-of-sale checkout.",
+  "debtSettled": "This debt already has settlements",
+  "debtOverpaid": "The amount exceeds what remains",
+  "defaultRegister": "The default register cannot be deleted or disabled",
+  "registerInUse": "This register has history: disable it instead"
 }

@@ -2,7 +2,7 @@ import { fixed, integer } from '../money';
 import { defaultTemplate } from './defaults';
 import { render } from './render';
 import { printText } from './translations';
-import type { Paper, PrintData, PrintLine, RegisterReport } from './types';
+import type { Paper, PrintData, PrintLine, RegisterReport, Template } from './types';
 
 export function zReportData(report: RegisterReport, company: Record<string, string>, language = 'fr'): PrintData {
   const label = (key: string) => printText(key, language);
@@ -48,9 +48,9 @@ export function zReportData(report: RegisterReport, company: Record<string, stri
   };
 }
 
-export function renderZReport(report: RegisterReport, company: Record<string, string>, language = 'fr', paper: Paper = '80mm'): string {
-  const template = defaultTemplate(paper === '80mm' ? 'ticket' : 'invoice');
-  template.blocks = [{ type: 'company' }, { type: 'heading' }, { type: 'lines', columns: ['name', 'totalTtc'] }, { type: 'text', content: '{{document.note}}' }];
+export function renderZReport(report: RegisterReport, company: Record<string, string>, language = 'fr', paper: Paper = '80mm', stored?: Template): string {
+  const template = stored ?? defaultTemplate(paper === '80mm' ? 'ticket' : 'invoice');
+  if (!stored) template.blocks = [{ type: 'company' }, { type: 'heading' }, { type: 'lines', columns: ['name', 'totalTtc'] }, { type: 'text', content: '{{document.note}}' }];
   return render(template, zReportData(report, company, language), language);
 }
 export const renderZ = renderZReport;

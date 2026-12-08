@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Save, RefreshCw, DatabaseZap } from 'lucide-svelte';
-  import { loadDemoData, demoCompany } from '../lib/demo';
+  import { loadDemoData, loadDemoSales, demoCompany } from '../lib/demo';
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { saveSettings } from '../lib/settings.svelte';
+  import QtyInput from '../lib/ui/QtyInput.svelte';
   let values = $state<Record<string, string>>({});
   let loading = $state(true);
   let ready = $state(false);
@@ -18,6 +19,7 @@
   const showDemo = import.meta.env.DEV;
   let demoStock = $state(true);
   let demoCompanyFill = $state(true);
+  let demoSales = $state(true);
   let demoPending = $state(false);
   let demoNotice = $state('');
   let demoError = $state('');
@@ -32,6 +34,10 @@
         if (Object.keys(missing).length) { await saveSettings({ ...current, ...missing }); values = { ...current, ...missing }; }
       }
       demoNotice = t('settings.demoLoaded', { products: result.products, customers: result.customers, skipped: result.skipped });
+      if (demoSales && can('documents.create') && can('documents.validate')) {
+        const sales = await loadDemoSales();
+        demoNotice += ` ${t('settings.demoSalesLoaded', { documents: sales.documents, debts: sales.debts })}`;
+      }
     } catch (cause) { demoError = errorMessage(cause); }
     finally { demoPending = false; }
   }
@@ -68,7 +74,14 @@
         <label class="field">{t('settings.decimals')}<select bind:value={values['currency.decimals']}>{#each ['0', '1', '2', '3', '4'] as decimals}<option value={decimals}>{decimals}</option>{/each}</select></label>
       </div></fieldset>
       <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.numbering')}</legend><div class="form-grid">{#each prefixes as kind}<label class="field">{t(`settings.${kind}Prefix`)}<input bind:value={values[`numbering.${kind}`]} maxlength={24} pattern="[A-Za-z0-9_\-]+" required dir="ltr" /></label>{/each}</div></fieldset>
-      <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.stock')}</legend><label class="checkbox"><input type="checkbox" checked={values['stock.allowNegative'] === '1'} onchange={(event) => values['stock.allowNegative'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.allowNegativeStock')}</label></fieldset>
+      <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.stock')}</legend><div class="form-grid">
+        <div class="field"><QtyInput label={t('settings.lowThreshold')} bind:value={() => Number(values['stock.lowThreshold'] ?? '0'), (next) => values['stock.lowThreshold'] = String(next)} min={0} /><small class="field-help">{t('settings.lowThresholdHint')}</small></div>
+        <label class="checkbox"><input type="checkbox" checked={values['stock.allowNegative'] === '1'} onchange={(event) => values['stock.allowNegative'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.allowNegativeStock')}</label>
+      </div></fieldset>
+      <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.customers')}</legend><div class="form-grid">
+        <label class="field">{t('settings.reminderDays')}<input type="number" min="1" max="3650" step="1" required bind:value={() => Number(values['customers.reminderDays'] ?? '30'), (next) => values['customers.reminderDays'] = String(Math.trunc(Number(next) || 0))} /><small class="field-help">{t('settings.reminderDaysHint')}</small></label>
+      </div></fieldset>
+      <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.pos')}</legend><label class="checkbox"><input type="checkbox" checked={values['pos.autoPrint'] === '1'} onchange={(event) => values['pos.autoPrint'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.autoPrintTicket')}</label></fieldset>
       <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.registers')}</legend><label class="checkbox"><input type="checkbox" checked={values['registers.blindClose'] === '1'} onchange={(event) => values['registers.blindClose'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.blindClose')}</label></fieldset>
       {#if can('settings.edit')}<footer class="dialog-footer"><button type="submit" disabled={pending}><Save size={18} />{t(pending ? 'common.saving' : 'settings.save')}</button></footer>{/if}
     </form>
@@ -79,6 +92,7 @@
         {#if demoError}<p class="alert error" role="alert">{demoError}</p>{/if}{#if demoNotice}<p class="alert success" role="status">{demoNotice}</p>{/if}
         <div class="row">
           {#if can('stock.adjust')}<label class="checkbox"><input type="checkbox" bind:checked={demoStock} disabled={demoPending} />{t('settings.demoStock')}</label>{/if}
+          {#if can('documents.create') && can('documents.validate')}<label class="checkbox"><input type="checkbox" bind:checked={demoSales} disabled={demoPending} />{t('settings.demoSales')}</label>{/if}
           {#if can('settings.edit')}<label class="checkbox"><input type="checkbox" bind:checked={demoCompanyFill} disabled={demoPending} />{t('settings.demoCompany')}</label>{/if}
           <span class="spacer"></span>
           <button type="button" class="primary" disabled={demoPending || pending} onclick={() => void seed()}><DatabaseZap size={17} />{t(demoPending ? 'common.loading' : 'settings.loadDemo')}</button>

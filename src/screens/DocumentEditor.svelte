@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { printDocument as printStored } from '../lib/printing';
   import { onMount, untrack } from 'svelte';
   import { ArrowLeft, Save, Check, Trash2, Plus, Search, Printer, Ban, ArrowRightLeft, CreditCard, ChevronLeft, ChevronRight } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -301,12 +302,7 @@
     if (busy || id === null || dirty || !can('documents.view')) return;
     pending = true; error = '';
     try {
-      const [data, templates] = await Promise.all([
-        execute<PrintData>('document_print_data', { id }),
-        execute<{ body: Template; language: string; isDefault: boolean }[]>('list_templates', { kind: documentKind }),
-      ]);
-      const saved = templates.find(template => template.isDefault);
-      await printHtml(render(saved?.body ?? defaultTemplate(documentKind), data, saved?.language ?? locale.code));
+      await printStored(id, documentKind, locale.code);
     } catch (cause) { error = formatError(cause); }
     finally { pending = false; }
   }

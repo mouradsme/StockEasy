@@ -7,7 +7,7 @@ export interface OpenSession {
   userId: number;
   openingFloat: number;
 }
-export interface Register { id: number; name: string; active: boolean; openSession: OpenSession | null }
+export interface Register { id: number; name: string; active: boolean; isDefault: boolean; openSession: OpenSession | null }
 
 export const register = $state<{ id: number | null; current: OpenSession | null; loading: boolean }>({ id: null, current: null, loading: false });
 let revision = 0;
@@ -16,11 +16,16 @@ export function clearRegister(): void { revision++; register.current = null; reg
 
 export async function refreshRegister(): Promise<void> {
   const request = ++revision;
-  const registerId = register.id;
   register.current = null;
-  if (registerId === null) { register.loading = false; return; }
   register.loading = true;
   try {
+    if (register.id === null) {
+      const fallback = (await execute<Register[]>('list_registers')).find(item => item.isDefault && item.active);
+      if (request !== revision) return;
+      register.id = fallback?.id ?? null;
+    }
+    const registerId = register.id;
+    if (registerId === null) return;
     const current = await execute<OpenSession | null>('register_current', { registerId });
     if (request === revision) register.current = current;
   } finally { if (request === revision) register.loading = false; }

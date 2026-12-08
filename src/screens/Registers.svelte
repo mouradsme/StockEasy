@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plus, Pencil, Check, Monitor, Unlock, Lock, ArrowLeftRight, FileText, RefreshCw, ChevronLeft, ChevronRight, ArrowLeft, X, Save } from 'lucide-svelte';
+  import { Plus, Pencil, Check, Star, Trash2, Monitor, Unlock, Lock, ArrowLeftRight, FileText, RefreshCw, ChevronLeft, ChevronRight, ArrowLeft, X, Save } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { formatError } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -42,6 +42,7 @@
   let editId = $state<number | null>(null);
   let name = $state('');
   let active = $state(true);
+  let isDefault = $state(false);
   let editError = $state('');
   let generation = 0;
   let historyGeneration = 0;
@@ -101,17 +102,34 @@
     finally { pending = false; }
   }
   function edit(item?: Register) {
-    editId = item?.id ?? null; name = item?.name ?? ''; active = item?.active ?? true; editError = ''; editing = true;
+    editId = item?.id ?? null; name = item?.name ?? ''; active = item?.active ?? true; isDefault = item?.isDefault ?? false; editError = ''; editing = true;
   }
   async function save() {
     if (pending || !can('registers.manage')) return;
     if (!name.trim() || new TextEncoder().encode(name.trim()).length > 100) { editError = t('errors.invalid'); return; }
     pending = true; editError = ''; notice = '';
     try {
-      await execute<{ id: number }>('save_register', { id: editId, name: name.trim(), active });
+      await execute<{ id: number }>('save_register', { id: editId, name: name.trim(), active, isDefault });
       editing = false; notice = 'common.saved';
       await load();
     } catch (cause) { editError = formatError(cause); }
+    finally { pending = false; }
+  }
+  async function makeDefault(item: Register) {
+    if (busy || !can('registers.manage')) return;
+    pending = true; error = ''; notice = '';
+    try { await execute('save_register', { id: item.id, name: item.name, active: true, isDefault: true }); notice = 'common.saved'; await load(); }
+    catch (cause) { error = formatError(cause); }
+    finally { pending = false; }
+  }
+  async function remove(item: Register) {
+    if (busy || !can('registers.manage') || item.isDefault || !window.confirm(t('registers.deleteConfirm', { name: item.name }))) return;
+    pending = true; error = ''; notice = '';
+    try {
+      await execute('delete_register', { id: item.id });
+      if (register.id === item.id) await selectRegister(null);
+      notice = 'common.deleted'; await load();
+    } catch (cause) { error = formatError(cause); }
     finally { pending = false; }
   }
   async function mutated() {
@@ -135,13 +153,13 @@
     {#if tab === 'registers'}
       {#if loading}<p role="status">{t('common.loading')}</p>{:else}<div class="table-wrap section"><table><thead><tr><th>{t('registers.name')}</th><th>{t('common.status')}</th><th>{t('registers.session')}</th><th>{t('registers.openedBy')}</th><th>{t('registers.openedAt')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
         {#each rows as item (item.id)}<tr aria-selected={item.id === register.id}>
-          <td><strong>{item.name}</strong>{#if item.id === register.id}<div class="field-help">{t('registers.selected')}</div>{/if}</td>
+          <td><strong>{item.name}</strong>{#if item.isDefault} <span class="badge success"><Star size={12} />{t('registers.default')}</span>{/if}{#if item.id === register.id}<div class="field-help">{t('registers.selected')}</div>{/if}</td>
           <td><span class="badge" class:success={item.active}>{t(item.active ? 'common.active' : 'common.inactive')}</span></td>
           <td>{#if item.openSession}<span class="badge success">{t('registers.opened')} #{item.openSession.id}</span>{:else}{t('registers.noSession')}{/if}</td>
           <td>{item.openSession?.userId ?? t('common.none')}</td><td>{item.openSession?.openedAt ?? t('common.none')}</td>
           <td><div class="actions">
             <button type="button" class="icon-button" title={t('registers.select')} aria-label={`${t('registers.select')} ${item.name}`} disabled={busy || !item.active || item.id === register.id} onclick={() => void choose(item.id)}>{#if item.id === register.id}<Check size={18} />{:else}<Monitor size={18} />{/if}</button>
-            {#if can('registers.manage')}<button type="button" class="icon-button" title={t('common.edit')} aria-label={`${t('common.edit')} ${item.name}`} disabled={busy} onclick={() => edit(item)}><Pencil size={18} /></button>{/if}
+            {#if can('registers.manage')}<button type="button" class="icon-button" title={t('common.edit')} aria-label={`${t('common.edit')} ${item.name}`} disabled={busy} onclick={() => edit(item)}><Pencil size={18} /></button>{#if !item.isDefault}<button type="button" class="icon-button" title={t('registers.makeDefault')} aria-label={`${t('registers.makeDefault')} ${item.name}`} disabled={busy || !item.active} onclick={() => void makeDefault(item)}><Star size={18} /></button><button type="button" class="icon-button danger" title={t('common.delete')} aria-label={`${t('common.delete')} ${item.name}`} disabled={busy || !!item.openSession} onclick={() => void remove(item)}><Trash2 size={18} /></button>{/if}{/if}
             {#if can('registers.operate') && item.active && !item.openSession}<button type="button" title={t('registers.open')} disabled={busy} onclick={() => { openingId = item.id; opening = true; }}><Unlock size={18} />{t('registers.open')}</button>{/if}
             {#if item.openSession && owns(item.openSession)}
               {#if can('registers.operate')}<button type="button" class="icon-button" title={t('registers.cashMove')} aria-label={`${t('registers.cashMove')} ${item.name}`} disabled={busy} onclick={() => { movingId = item.openSession!.id; moving = true; }}><ArrowLeftRight size={18} /></button><button type="button" title={t('registers.close')} disabled={busy} onclick={() => { closingId = item.openSession!.id; closing = true; }}><Lock size={18} />{t('registers.close')}</button>{/if}
@@ -173,6 +191,7 @@
   <form onsubmit={(event) => { event.preventDefault(); void save(); }}><div class="dialog-body form-grid">
     {#if editError}<p class="alert error full" role="alert">{editError}</p>{/if}
     <label class="field full">{t('registers.name')}<input bind:value={name} required maxlength={100} disabled={pending} /></label>
-    <label class="checkbox full"><input type="checkbox" bind:checked={active} disabled={pending || !!rows.find(item => item.id === editId)?.openSession} />{t('registers.active')}</label>
+    <label class="checkbox full"><input type="checkbox" bind:checked={active} disabled={pending || isDefault || !!rows.find(item => item.id === editId)?.openSession} />{t('registers.active')}</label>
+    <label class="checkbox full"><input type="checkbox" bind:checked={isDefault} disabled={pending || !!rows.find(item => item.id === editId)?.isDefault} onchange={() => { if (isDefault) active = true; }} />{t('registers.defaultHint')}</label>
   </div><footer class="dialog-footer"><button type="button" disabled={pending} onclick={() => editing = false}>{t('common.cancel')}</button><button type="submit" disabled={pending || !can('registers.manage')}><Save size={18} />{t(pending ? 'common.saving' : 'common.save')}</button></footer></form>
 </dialog>

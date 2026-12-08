@@ -33,9 +33,9 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             let input: Input = common::decode(payload)?;
             common::page(input.page.limit, input.page.offset)?;
             let query = format!("%{}%", input.page.query);
-            let filter = "FROM products WHERE (name LIKE ?1 OR sku LIKE ?1) AND (?2=0 OR stock_qty<=min_stock)";
+            let filter = "FROM products WHERE (name LIKE ?1 OR sku LIKE ?1) AND (?2=0 OR (active=1 AND stock_qty<=CASE WHEN min_stock>0 THEN min_stock ELSE (SELECT CAST(value AS INTEGER) FROM settings WHERE key='stock.lowThreshold') END))";
             let total: i64 = connection.query_row(&format!("SELECT COUNT(*) {filter}"), params![query, input.low_only], |row| row.get(0))?;
-            let rows = common::rows(connection, &format!("SELECT id,sku,name,unit,cost,stock_qty AS stockQty,min_stock AS minStock {filter} ORDER BY name,id LIMIT ?3 OFFSET ?4"), params![query, input.low_only, input.page.limit, input.page.offset])?;
+            let rows = common::rows(connection, &format!("SELECT id,sku,name,unit,cost,stock_qty AS stockQty,min_stock AS minStock,CASE WHEN min_stock>0 THEN min_stock ELSE (SELECT CAST(value AS INTEGER) FROM settings WHERE key='stock.lowThreshold') END AS threshold {filter} ORDER BY name,id LIMIT ?3 OFFSET ?4"), params![query, input.low_only, input.page.limit, input.page.offset])?;
             let mut statement = connection.prepare(&format!("SELECT cost,stock_qty {filter}"))?;
             let items = statement.query_map(params![query, input.low_only], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
             let mut value = 0;

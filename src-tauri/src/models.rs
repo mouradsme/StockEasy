@@ -84,7 +84,7 @@ pub struct OpenSession {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Register { pub id: i64, pub name: String, pub active: bool, pub open_session: Option<OpenSession> }
+pub struct Register { pub id: i64, pub name: String, pub active: bool, pub is_default: bool, pub open_session: Option<OpenSession> }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

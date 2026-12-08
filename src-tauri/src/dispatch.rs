@@ -9,11 +9,12 @@ pub fn dispatch(connection: &Connection, command: &str, payload: &Value, session
         "get_settings" | "save_settings" => commands::settings::handle(connection, command, payload),
         "list_categories" | "save_category" | "delete_category" | "list_price_levels" | "save_price_level" | "delete_price_level"
         | "search_products" | "lookup_barcode" | "get_product" | "save_product" | "delete_product" => commands::catalog::handle(connection, command, payload, crate::permissions::user(session)?),
-        "list_customers" | "save_customer" => commands::customers::handle(connection, command, payload),
+        "list_customers" | "get_customer" | "save_customer" => commands::customers::handle(connection, command, payload),
         "stock_list" | "stock_movements" | "stock_adjust" => commands::stock::handle(connection, command, payload, crate::permissions::user(session)?),
         "list_documents" | "get_document" | "save_document" | "delete_draft" | "validate_document" | "cancel_document" | "convert_document" | "add_payment" | "document_print_data" => commands::documents::handle(connection, command, payload, crate::permissions::user(session)?),
-        "list_registers" | "save_register" | "register_open" | "register_current" | "cash_move" | "register_close" | "register_sessions" | "register_report" => commands::registers::handle(connection, command, payload, crate::permissions::user(session)?),
+        "list_registers" | "save_register" | "delete_register" | "register_open" | "register_current" | "cash_move" | "register_close" | "register_sessions" | "register_report" => commands::registers::handle(connection, command, payload, crate::permissions::user(session)?),
         "pos_checkout" | "pos_refund" | "pos_recent_tickets" => commands::pos::handle(connection, command, payload, crate::permissions::user(session)?),
+        "customer_balances" | "customer_detail" | "save_debt" | "settle_debt" | "delete_debt" | "notifications" | "dashboard" => commands::insights::handle(connection, command, payload, crate::permissions::user(session)?),
         "sales_journal" | "daily_summary" => commands::journal::handle(connection, command, payload),
         "activity_log" => commands::activity::list(connection, payload),
         "list_templates" | "save_template" | "delete_template" => commands::templates::handle(connection, command, payload),
@@ -27,5 +28,5 @@ pub fn mutates(command: &str) -> bool {
         | "save_price_level" | "delete_price_level" | "save_product" | "delete_product" | "save_customer"
         | "stock_adjust" | "save_document" | "delete_draft" | "validate_document" | "cancel_document"
         | "convert_document" | "add_payment" | "save_register" | "register_open" | "cash_move" | "register_close"
-        | "pos_checkout" | "pos_refund" | "save_template" | "delete_template")
+        | "pos_checkout" | "pos_refund" | "save_template" | "delete_template" | "delete_register" | "save_debt" | "settle_debt" | "delete_debt")
 }

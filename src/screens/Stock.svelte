@@ -5,6 +5,7 @@
   import { formatError } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
+  import { router } from '../lib/router.svelte';
   import { loadSettings, setting } from '../lib/settings.svelte';
   import { fixed } from '../lib/money';
   import StockAdjustDialog, { type StockProduct } from './StockAdjustDialog.svelte';
@@ -13,7 +14,7 @@
   let tab = $state<'stock' | 'movements'>('stock');
   let rows = $state<StockProduct[]>([]);
   let query = $state('');
-  let lowOnly = $state(false);
+  let lowOnly = $state(router.params.low === '1');
   let total = $state(0);
   let value = $state(0);
   let offset = $state(0);
@@ -60,7 +61,7 @@
     {#if loading}<p role="status">{t('common.loading')}</p>{:else if !error}
       <div class="summary-strip"><div class="summary-item">{t('stock.value')}<strong>{money(value)}</strong></div><div class="summary-item">{t('products.title')}<strong>{total}</strong></div></div>
       <div class="table-wrap"><table><thead><tr><th>{t('products.sku')}</th><th>{t('stock.product')}</th><th>{t('common.unit')}</th><th class="numeric">{t('products.cost')}</th><th class="numeric">{t('stock.quantity')}</th><th class="numeric">{t('stock.minStock')}</th><th>{t('common.status')}</th>{#if can('stock.adjust')}<th>{t('common.actions')}</th>{/if}</tr></thead><tbody>
-        {#each rows as product (product.id)}<tr><td>{product.sku}</td><td><strong>{product.name}</strong></td><td>{product.unit}</td><td class="numeric">{money(product.cost)}</td><td class="numeric">{fixed(product.stockQty, 3)}</td><td class="numeric">{fixed(product.minStock, 3)}</td><td>{#if product.stockQty <= product.minStock}<span class="badge warning">{t('stock.lowOnly')}</span>{:else}{t('common.none')}{/if}</td>{#if can('stock.adjust')}<td><button type="button" class="icon-button" title={t('stock.adjust')} aria-label={`${t('stock.adjust')} ${product.name}`} onclick={() => { selected = product; notice = ''; adjusting = true; }}><SlidersHorizontal size={18} /></button></td>{/if}</tr>{:else}<tr><td colspan={can('stock.adjust') ? 8 : 7} class="empty-state">{t('common.empty')}</td></tr>{/each}
+        {#each rows as product (product.id)}<tr><td>{product.sku}</td><td><strong>{product.name}</strong></td><td>{product.unit}</td><td class="numeric">{money(product.cost)}</td><td class="numeric">{fixed(product.stockQty, 3)}</td><td class="numeric">{product.minStock > 0 ? fixed(product.minStock, 3) : `${fixed(product.threshold, 3)} *`}</td><td>{#if product.stockQty <= product.threshold}<span class="badge warning">{t('stock.lowOnly')}</span>{:else}{t('common.none')}{/if}</td>{#if can('stock.adjust')}<td><button type="button" class="icon-button" title={t('stock.adjust')} aria-label={`${t('stock.adjust')} ${product.name}`} onclick={() => { selected = product; notice = ''; adjusting = true; }}><SlidersHorizontal size={18} /></button></td>{/if}</tr>{:else}<tr><td colspan={can('stock.adjust') ? 8 : 7} class="empty-state">{t('common.empty')}</td></tr>{/each}
       </tbody></table></div>
       <footer class="pagination"><span>{t('common.results', { count: total })}</span><div class="button-group"><button type="button" class="icon-button" title={t('common.previous')} aria-label={t('common.previous')} disabled={offset === 0} onclick={() => { offset -= limit; void load(); }}><ChevronLeft size={18} /></button><span>{t('common.pageOf', { page: Math.floor(offset / limit) + 1, total: Math.max(1, Math.ceil(total / limit)) })}</span><button type="button" class="icon-button" title={t('common.next')} aria-label={t('common.next')} disabled={offset + limit >= total} onclick={() => { offset += limit; void load(); }}><ChevronRight size={18} /></button></div></footer>
     {/if}

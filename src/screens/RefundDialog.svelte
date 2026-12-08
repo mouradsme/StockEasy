@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { printDocument } from '../lib/printing';
   import { untrack } from 'svelte';
   import { X, RotateCcw, Printer, RefreshCw } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -75,12 +76,7 @@
     printError = '';
     try {
       if (!can('documents.view')) throw new Error('errors.denied');
-      const [data, templates] = await Promise.all([
-        execute<PrintData>('document_print_data', { id }),
-        execute<{ isDefault: boolean; body: Template; language: string }[]>('list_templates', { kind: 'credit' }),
-      ]);
-      const saved = templates.find(template => template.isDefault);
-      await printHtml(render(saved?.body ?? defaultTemplate('credit'), data, saved?.language ?? locale.code));
+      await printDocument(id, 'credit', locale.code);
     } catch (cause) { printError = formatError(cause); }
     finally { printing = false; }
   }

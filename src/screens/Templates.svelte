@@ -63,6 +63,5 @@
 <TemplatePresetPicker bind:open={picking} initialKind={kind} onpick={create} />
 
 <style>
-  .link-button { min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text); font-weight: 650; text-align: start; }
   .link-button:hover:not(:disabled) { background: none; color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
 </style>

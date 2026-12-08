@@ -10,7 +10,7 @@
   import { errorMessage } from '../lib/errors';
   import { fixed } from '../lib/money';
   import { addProduct, cartTotals, type CartLine, type Product } from '../lib/pos/cart';
-  import { defaultTemplate, render, printHtml, type PrintData, type Template } from '../lib/print';
+  import { printDocument } from '../lib/printing';
   import QtyInput from '../lib/ui/QtyInput.svelte';
   import MoneyInput from '../lib/ui/MoneyInput.svelte';
   import FixedInput from '../lib/ui/FixedInput.svelte';
@@ -145,18 +145,15 @@
   async function printTicket(id:number) {
     if (busy) return;
     busy = true; error = '';
-    try {
-      const [data,templates] = await Promise.all([execute<PrintData>('document_print_data',{id}),execute<{isDefault:boolean;language:string;body:Template}[]>('list_templates',{kind:'ticket'})]);
-      const selected = templates.find(item => item.isDefault && item.language === locale.code) ?? templates.find(item => item.isDefault);
-      await printHtml(render(selected?.body ?? defaultTemplate('ticket'),data,locale.code));
-    } catch (cause) { error = errorMessage(cause); }
+    try { await printDocument(id,'ticket',locale.code); }
+    catch (cause) { error = errorMessage(cause); }
     finally { busy = false; }
   }
   async function recent() {
     try { tickets = await execute<Ticket[]>('pos_recent_tickets',{limit:30}); recentOpen = true; }
     catch (cause) { error = errorMessage(cause); }
   }
-  function completed(result:SaleResult) { lines = []; discount = 0; lastSale = result; error = ''; void search(); }
+  function completed(result:SaleResult) { lines = []; discount = 0; lastSale = result; error = ''; void search(); if (setting('pos.autoPrint') === '1') void printTicket(result.id); }
   function clear() { if (window.confirm(t('pos.clearConfirm'))) { lines = []; discount = 0; } }
 </script>
 
@@ -168,7 +165,7 @@
   <div class="pos-layout">
     <section class="pos-catalog" aria-label={t('products.title')}>
       <form class="toolbar" onsubmit={scan}><div class="search search-field"><ScanBarcode size={20}/><input aria-label={t('pos.search')} placeholder={t('pos.search')} bind:value={query} oninput={() => void search(true)} autocomplete="off"/></div><button type="submit" class="icon-button" aria-label={t('common.search')} title={t('common.search')} disabled={busy}><Search size={19}/></button></form>
-      <div class="toolbar"><select aria-label={t('products.category')} bind:value={categoryId} onchange={() => search(true)}><option value={null}>{t('common.all')}</option>{#each categories as category}<option value={category.id}>{category.name}</option>{/each}</select><label class="field tariff">{t('pos.priceLevel')}<select value={priceLevelId} disabled={busy} onchange={event => reprice(Number(event.currentTarget.value))}>{#each levels as level}<option value={level.id}>{level.name}</option>{/each}</select></label></div>
+      <div class="toolbar"><select aria-label={t('products.category')} bind:value={categoryId} onchange={() => search(true)}><option value={null}>{t('common.all')}</option>{#each categories as category}<option value={category.id}>{category.name}</option>{/each}</select><label class="field tariff">{t('pos.priceLevel')}{#if customer?.priceLevelId != null && customer.priceLevelId === priceLevelId}<span class="badge success" title={t('pos.customerPriceHint')}>{t('pos.customerPrice')}</span>{/if}<select value={priceLevelId} disabled={busy} onchange={event => reprice(Number(event.currentTarget.value))}>{#each levels as level}<option value={level.id}>{level.name}</option>{/each}</select></label></div>
       {#if loading}<p role="status" class="muted">{t('common.loading')}</p>{/if}
       <div class="product-grid" aria-busy={loading}>
         {#each products as product}<button class="product-tile" disabled={busy || paymentOpen} onclick={() => add(product)}><span class="product-code"><ScanBarcode size={22}/><span>{product.sku}</span><Plus size={16}/></span><strong>{product.name}</strong><span class="product-stock">{fixed(product.stockQty,3)} {product.unit}</span><span class="price">{fixed(product.prices.find(price => price.priceLevelId === priceLevelId)?.price ?? 0,decimals)} {symbol}</span></button>{/each}
@@ -206,7 +203,7 @@
           <label class="field">{t('customers.nif')}<input bind:value={draft.nif} maxlength={2000} autocomplete="off"/></label>
           <label class="field full">{t('customers.address')}<input bind:value={draft.address} maxlength={2000} autocomplete="off"/></label>
           <label class="field">{t('customers.email')}<input type="email" bind:value={draft.email} maxlength={2000} autocomplete="off"/></label>
-          <label class="field">{t('customers.priceLevel')}<select bind:value={draft.priceLevelId}><option value={null}>{t('products.defaultPrice')}</option>{#each levels as level}<option value={level.id}>{level.name}</option>{/each}</select></label>
+          <label class="field">{t('customers.priceLevel')}<select bind:value={draft.priceLevelId}><option value={null}>{t('customers.standardPrice')}</option>{#each levels as level}<option value={level.id}>{level.name}</option>{/each}</select></label>
         </div>
       </fieldset>
       <p class="field-help">{t('pos.quickCustomerHint')}</p>
@@ -216,7 +213,7 @@
     <form class="toolbar customer-search" onsubmit={event => {event.preventDefault(); void findCustomers(true);}}><input class="search" aria-label={t('common.search')} placeholder={t('customers.search')} bind:value={customerQuery} oninput={() => void findCustomers(true)}/><button type="submit" class="icon-button" aria-label={t('common.search')} title={t('common.search')}><Search size={18}/></button>{#if can('customers.edit')}<button type="button" class="primary" onclick={startCustomer}><UserPlus size={17}/>{t('customers.new')}</button>{/if}</form>
     <div class="customer-list">
       <button class="ghost" aria-pressed={!customer} onclick={() => reprice(levels.find(level => level.isDefault)?.id ?? priceLevelId,null)}><UserRound size={17}/>{t('pos.walkIn')}</button>
-      {#each customers as selected}<button aria-pressed={customer?.id === selected.id} onclick={() => reprice(selected.priceLevelId ?? levels.find(level => level.isDefault)?.id ?? priceLevelId,selected)} disabled={busy}><UserRound size={17}/>{selected.name}</button>{/each}
+      {#each customers as selected}<button aria-pressed={customer?.id === selected.id} onclick={() => reprice(selected.priceLevelId ?? levels.find(level => level.isDefault)?.id ?? priceLevelId,selected)} disabled={busy}><UserRound size={17}/>{selected.name}{#if selected.priceLevelId !== null}<span class="badge">{levels.find(level => level.id === selected.priceLevelId)?.name}</span>{/if}</button>{/each}
       {#if !customers.length && customerQuery.trim() && can('customers.edit')}<button type="button" class="ghost create-from-search" onclick={startCustomer}><UserPlus size={17}/>{t('pos.createNamed',{name:customerQuery.trim()})}</button>{/if}
     </div>
     <div class="pagination"><button aria-label={t('common.previous')} disabled={customerOffset === 0} onclick={() => {customerOffset -= 20; void findCustomers();}}><ChevronLeft size={18}/></button><span>{t('common.results',{count:customerTotal})}</span><button aria-label={t('common.next')} disabled={customerOffset+20 >= customerTotal} onclick={() => {customerOffset += 20; void findCustomers();}}><ChevronRight size={18}/></button></div>

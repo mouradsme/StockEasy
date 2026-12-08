@@ -6,7 +6,7 @@ use serde_json::Value;
 
 pub const ALL: &[&str] = &[
     "pos.sell", "pos.discount", "pos.price_override", "pos.refund", "products.view", "products.edit", "products.delete",
-    "prices.edit", "customers.edit", "stock.view", "stock.adjust", "stock.receive", "documents.view", "documents.create",
+    "prices.edit", "customers.edit", "customers.debts", "dashboard.view", "stock.view", "stock.adjust", "stock.receive", "documents.view", "documents.create",
     "documents.validate", "documents.cancel", "journal.view", "journal.activity", "registers.operate", "registers.manage",
     "templates.edit", "users.manage", "settings.edit",
 ];
@@ -26,7 +26,7 @@ pub fn authorize(connection: &Connection, command: &str, payload: &Value, sessio
     let need = match command {
         "setup_status" | "create_first_admin" | "login" | "session" => return Ok(()),
         "logout" | "change_own_password" | "set_own_language" | "get_settings" | "list_categories" | "list_price_levels"
-        | "search_products" | "lookup_barcode" | "list_customers" | "list_registers" | "register_current" | "list_templates" => "",
+        | "search_products" | "lookup_barcode" | "list_customers" | "get_customer" | "list_registers" | "register_current" | "list_templates" => "",
         "list_users" | "save_user" | "list_roles" | "save_role" | "delete_role" => "users.manage",
         "save_settings" => "settings.edit",
         "save_category" | "delete_category" | "save_product" => "products.edit",
@@ -66,7 +66,14 @@ pub fn authorize(connection: &Connection, command: &str, payload: &Value, sessio
             let kind: String = connection.query_row("SELECT kind FROM documents WHERE id=?", [common::id(payload)?], |row| row.get(0))?;
             return if kind == "ticket" { Ok(()) } else { Err(AppError::denied("documents.view")) };
         }
-        "save_register" | "register_sessions" => "registers.manage",
+        "save_register" | "delete_register" | "register_sessions" => "registers.manage",
+        "notifications" => "",
+        "dashboard" => "dashboard.view",
+        "customer_detail" | "customer_balances" => {
+            let session = user(session)?;
+            return if has(session, "documents.view") || has(session, "customers.debts") { Ok(()) } else { Err(AppError::denied("documents.view")) };
+        }
+        "save_debt" | "settle_debt" | "delete_debt" => "customers.debts",
         "register_open" | "register_close" | "cash_move" => "registers.operate",
         "register_report" => {
             let session = user(session)?;
