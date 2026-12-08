@@ -1,0 +1,20 @@
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/ibm-plex-sans';
+import './styles/base.css';
+import './styles/components.css';
+import { mount } from 'svelte';
+import App from './App.svelte';
+import { initLanguage } from './lib/i18n.svelte';
+import { initTheme } from './lib/themes.svelte';
+import { initRegister } from './lib/register.svelte';
+import { initRouter } from './lib/router.svelte';
+
+initLanguage();
+initTheme();
+initRegister();
+const disposeRouter = initRouter();
+const target = document.getElementById('app');
+if (!target) throw new Error('Missing app mount target');
+const app = mount(App, { target });
+if (import.meta.hot) import.meta.hot.dispose(disposeRouter);
+export default app;

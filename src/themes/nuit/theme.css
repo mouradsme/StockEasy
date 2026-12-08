@@ -1,0 +1,27 @@
+:root[data-theme='nuit'] {
+  --bg: #151a1b;
+  --surface: #202728;
+  --surface-alt: #283132;
+  --text: #f0f4f3;
+  --muted: #b2c0be;
+  --border: #42504f;
+  --primary: #7cd8aa;
+  --primary-hover: #a2e7c3;
+  --primary-soft: #243e33;
+  --on-primary: #102c20;
+  --danger: #ff9da5;
+  --danger-soft: #472b31;
+  --warning: #f0cc79;
+  --warning-soft: #403721;
+  --success: #8bdeb1;
+  --success-soft: #243e33;
+  --focus: #a2e7c3;
+  --overlay: rgb(0 0 0 / 65%);
+  --shadow: 0 8px 28px rgb(0 0 0 / 30%);
+  --font-body: 'IBM Plex Sans Variable', 'Segoe UI', sans-serif;
+  --font-heading: 'Manrope Variable', 'IBM Plex Sans Variable', sans-serif;
+  --radius: 6px;
+  --sidebar-width: 216px;
+  --control-height: 36px;
+  color-scheme: dark;
+}

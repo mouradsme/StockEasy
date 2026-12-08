@@ -1,0 +1,515 @@
+use crate::{common, error::AppError, money::MAX_SAFE, state::State};
+use rusqlite::{params, Connection};
+use serde_json::{json, Value};
+
+fn call(state: &State, command: &str, payload: Value) -> Value {
+    state.execute(command, payload).unwrap_or_else(|error| panic!("{command}: {error}"))
+}
+
+fn fail(state: &State, command: &str, payload: Value, message: &str) -> AppError {
+    let error = state.execute(command, payload).unwrap_err();
+    assert_eq!(error.message, message, "{command}: {error:?}");
+    error
+}
+
+fn setup_payload() -> Value {
+    json!({ "username": "admin", "displayName": "Administrator", "password": "test-secret-123", "language": "fr", "adminRole": "Administrators", "cashierRole": "Cashiers", "priceLevels": ["Retail", "Wholesale"], "registerName": "Counter" })
+}
+
+fn setup() -> State {
+    let state = State::memory().unwrap();
+    call(&state, "create_first_admin", setup_payload());
+    login(&state, "admin");
+    state
+}
+
+fn login(state: &State, username: &str) -> Value {
+    call(state, "login", json!({ "username": username, "password": "test-secret-123" }))
+}
+
+fn product_input(sku: &str, price: i64, initial: i64) -> Value {
+    json!({ "sku": sku, "name": sku, "unit": "pc", "taxRate": 1900, "cost": 50, "minStock": 1000, "active": true, "categoryId": null, "barcodes": [format!("BAR-{sku}")], "prices": [{"priceLevelId": 1, "price": price}], "initialStock": initial })
+}
+
+fn product(state: &State, sku: &str, price: i64, initial: i64) -> i64 {
+    call(state, "save_product", product_input(sku, price, initial))["id"].as_i64().unwrap()
+}
+
+fn open(state: &State, register_id: i64, opening_float: i64) -> i64 {
+    call(state, "register_open", json!({ "registerId": register_id, "openingFloat": opening_float }))["sessionId"].as_i64().unwrap()
+}
+
+fn checkout(session_id: i64, product_id: i64, qty: i64, price: i64, payments: Value) -> Value {
+    json!({ "sessionId": session_id, "priceLevelId": 1, "discount": 0, "lines": [{ "productId": product_id, "qty": qty, "unitPrice": price, "discount": 0 }], "payments": payments })
+}
+
+fn draft(state: &State, kind: &str, product_id: i64, qty: i64, price: i64, date: &str) -> i64 {
+    call(state, "save_document", json!({ "kind": kind, "date": date, "priceLevelId": 1, "discount": 0, "lines": [{ "productId": product_id, "qty": qty, "unitPrice": price, "discount": 0 }] }))["id"].as_i64().unwrap()
+}
+
+fn validate(state: &State, id: i64) -> String {
+    call(state, "validate_document", json!({ "id": id }))["number"].as_str().unwrap().to_owned()
+}
+
+fn scalar(connection: &Connection, sql: &str) -> i64 { connection.query_row(sql, [], |row| row.get(0)).unwrap() }
+
+fn ledger(state: &State) {
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM products p WHERE stock_qty != (SELECT COALESCE(SUM(qty),0) FROM stock_movements WHERE product_id=p.id)"), 0);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM documents d WHERE total_ttc != (SELECT COALESCE(SUM(total_ttc),0) FROM document_lines WHERE document_id=d.id) OR total_ht+total_tax!=total_ttc"), 0);
+    });
+}
+
+fn add_cashier(state: &State, username: &str) -> i64 {
+    call(state, "save_user", json!({ "username": username, "displayName": username, "roleId": 2, "active": true, "password": "test-secret-123" }))["id"].as_i64().unwrap()
+}
+
+#[test]
+fn migration_and_setup_are_atomic_without_default_credentials() {
+    let state = State::memory().unwrap();
+    assert_eq!(call(&state, "setup_status", json!({})), json!({ "needsAdmin": true }));
+    assert!(call(&state, "session", json!({})).is_null());
+    fail(&state, "get_settings", json!({}), "errors.unauthenticated");
+    fail(&state, "invented_handler", json!({}), "errors.unknownCommand");
+    let mut weak = setup_payload(); weak["password"] = json!("short");
+    fail(&state, "create_first_admin", weak, "errors.passwordLength");
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM users"), 0);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM roles"), 0);
+        assert_eq!(scalar(connection, "PRAGMA user_version"), 1);
+        assert_eq!(scalar(connection, "PRAGMA foreign_keys"), 1);
+        for table in ["settings", "roles", "role_permissions", "users", "categories", "price_levels", "products", "product_barcodes", "product_prices", "customers", "documents", "document_lines", "payments", "registers", "register_sessions", "cash_movements", "stock_movements", "sequences", "print_templates", "activity_log"] {
+            assert_eq!(connection.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?", [table], |row| row.get::<_, i64>(0)).unwrap(), 1);
+        }
+    });
+    call(&state, "create_first_admin", setup_payload());
+    fail(&state, "create_first_admin", setup_payload(), "errors.alreadySetup");
+    fail(&state, "login", json!({"username":"admin","password":"incorrect"}), "errors.invalidCredentials");
+    let session = login(&state, "admin");
+    assert_eq!(session["isAdmin"], true);
+    assert_eq!(session["userId"], 1);
+    assert_eq!(session["permissions"].as_array().unwrap().len(), crate::permissions::ALL.len());
+    state.inspect(|connection| {
+        let hash: String = connection.query_row("SELECT password_hash FROM users WHERE id=1", [], |row| row.get(0)).unwrap();
+        assert!(hash.starts_with("$argon2id$"));
+        let details: String = connection.query_row("SELECT group_concat(details) FROM activity_log", [], |row| row.get(0)).unwrap();
+        assert!(!details.contains("test-secret"));
+    });
+}
+
+#[test]
+fn permissions_and_active_status_are_reloaded_from_database() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 1000);
+    let cashier = add_cashier(&state, "cashier");
+    login(&state, "cashier");
+    fail(&state, "list_users", json!({}), "users.manage");
+    fail(&state, "stock_adjust", json!({"productId":product_id,"countedQty":2000,"reason":"count"}), "stock.adjust");
+    state.inspect(|connection| { connection.execute("INSERT INTO role_permissions(role_id,permission) VALUES(2,'stock.adjust')", []).unwrap(); });
+    call(&state, "stock_adjust", json!({"productId":product_id,"countedQty":2000,"reason":"count"}));
+    state.inspect(|connection| { connection.execute("DELETE FROM role_permissions WHERE role_id=2 AND permission='stock.adjust'", []).unwrap(); });
+    fail(&state, "stock_adjust", json!({"productId":product_id,"countedQty":1000,"reason":"count"}), "stock.adjust");
+    state.inspect(|connection| { connection.execute("UPDATE users SET active=0 WHERE id=?", [cashier]).unwrap(); });
+    assert!(call(&state, "session", json!({})).is_null());
+    fail(&state, "get_settings", json!({}), "errors.unauthenticated");
+    ledger(&state);
+}
+
+#[test]
+fn last_admin_role_and_password_language_guards() {
+    let state = setup();
+    fail(&state, "save_user", json!({"id":1,"username":"admin","displayName":"Admin","roleId":2,"active":true}), "errors.lastAdmin");
+    fail(&state, "save_user", json!({"id":1,"username":"admin","displayName":"Admin","roleId":1,"active":false}), "errors.lastAdmin");
+    fail(&state, "delete_role", json!({"id":1}), "errors.adminRole");
+    fail(&state, "save_role", json!({"name":"Bad","permissions":["root.everything"]}), "errors.invalidPermission");
+    call(&state, "save_role", json!({"id":1,"name":"Renamed admin","permissions":[]}));
+    assert_eq!(call(&state, "session", json!({}))["isAdmin"], true);
+    fail(&state, "set_own_language", json!({"language":"de"}), "errors.invalidLanguage");
+    call(&state, "set_own_language", json!({"language":"ar"}));
+    assert_eq!(call(&state, "session", json!({}))["language"], "ar");
+    fail(&state, "change_own_password", json!({"current":"wrong","next":"another-secret"}), "errors.invalidCredentials");
+    call(&state, "change_own_password", json!({"current":"test-secret-123","next":"another-secret"}));
+    call(&state, "logout", json!({}));
+    fail(&state, "login", json!({"username":"admin","password":"test-secret-123"}), "errors.invalidCredentials");
+    call(&state, "login", json!({"username":"admin","password":"another-secret"}));
+}
+
+#[test]
+fn refund_permission_can_read_tickets_but_not_other_documents() {
+    let state = setup();
+    let product_id = product(&state, "RefundAccess", 100, 3000);
+    let session = open(&state, 1, 0);
+    let ticket = call(&state, "pos_checkout", checkout(session, product_id, 1000, 100, json!([{"method":"cash","amount":100}])));
+    let invoice = draft(&state, "invoice", product_id, 1000, 100, "2026-12-08");
+    let role = call(&state, "save_role", json!({"name":"Refunds","permissions":["pos.refund"]}))["id"].as_i64().unwrap();
+    call(&state, "save_user", json!({"username":"refunds","displayName":"Refunds","roleId":role,"active":true,"password":"test-secret-123"}));
+    login(&state, "refunds");
+    assert_eq!(call(&state, "get_document", json!({"id":ticket["id"]}))["kind"], "ticket");
+    fail(&state, "get_document", json!({"id":invoice}), "documents.view");
+    fail(&state, "list_documents", json!({}), "documents.view");
+}
+
+#[test]
+fn product_contract_price_permissions_and_ledger_cache() {
+    let state = setup();
+    let product_id = product(&state, "P", 119, 1500);
+    let found = call(&state, "get_product", json!({"id":product_id}));
+    assert_eq!(found["prices"], json!([{"priceLevelId":1,"price":119}]));
+    assert_eq!(found["barcodes"], json!(["BAR-P"]));
+    assert_eq!(found["stockQty"], 1500);
+    assert!(found["active"].is_boolean());
+    assert_eq!(call(&state, "lookup_barcode", json!({"code":"BAR-P"})), found);
+    let role = call(&state, "save_role", json!({"name":"Editor","permissions":["products.edit","products.view"]}))["id"].as_i64().unwrap();
+    call(&state, "save_user", json!({"username":"editor","displayName":"Editor","roleId":role,"active":true,"password":"test-secret-123"}));
+    login(&state, "editor");
+    let mut input = product_input("New", 50, 1000);
+    fail(&state, "save_product", input.clone(), "prices.edit");
+    input["prices"] = json!([]);
+    fail(&state, "save_product", input, "stock.adjust");
+    let mut edit = product_input("P", 119, 1500);
+    edit.as_object_mut().unwrap().remove("initialStock"); edit["id"] = json!(product_id); edit["name"] = json!("Updated");
+    call(&state, "save_product", edit);
+    login(&state, "admin");
+    assert_eq!(call(&state, "stock_adjust", json!({"productId":product_id,"countedQty":1250,"reason":"count"}))["delta"], -250);
+    assert_eq!(call(&state, "stock_list", json!({"query":"P","lowOnly":false,"limit":10,"offset":0}))["value"], 63);
+    ledger(&state);
+}
+
+#[test]
+fn checkout_records_net_cash_and_change_and_rejects_noncash_overpayment() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 5000);
+    let session = open(&state, 1, 1000);
+    let ticket = call(&state, "pos_checkout", checkout(session, product_id, 1000, 100, json!([{"method":"card","amount":60},{"method":"cash","amount":100}])));
+    assert_eq!(ticket["change"], 60);
+    let document = call(&state, "get_document", json!({"id":ticket["id"]}));
+    assert_eq!(document["paid"], 100);
+    assert_eq!(document["totalTtc"], 100);
+    assert_eq!(call(&state, "register_report", json!({"sessionId":session}))["expected"], 1040);
+    fail(&state, "pos_checkout", checkout(session, product_id, 1000, 100, json!([{"method":"card","amount":101}])), "errors.nonCashOverpayment");
+    fail(&state, "pos_checkout", checkout(session, product_id, 1000, 100, json!([{"method":"cash","amount":99}])), "errors.insufficientPayment");
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM documents"), 1);
+        assert_eq!(scalar(connection, "SELECT SUM(amount) FROM payments WHERE method='cash'"), 40);
+    });
+    ledger(&state);
+}
+
+#[test]
+fn checkout_late_stock_failure_rolls_back_document_payments_stock_and_sequence() {
+    let state = setup();
+    let first = product(&state, "First", 100, 1000);
+    let second = product(&state, "Second", 100, 0);
+    let session = open(&state, 1, 0);
+    let mut payload = checkout(session, first, 1000, 100, json!([{"method":"cash","amount":200}]));
+    payload["lines"].as_array_mut().unwrap().push(json!({"productId":second,"qty":1000,"unitPrice":100,"discount":0}));
+    fail(&state, "pos_checkout", payload, "errors.insufficientStock");
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM documents"), 0);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM payments"), 0);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM sequences"), 0);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM stock_movements WHERE kind='sale'"), 0);
+    });
+    assert_eq!(call(&state, "get_product", json!({"id":first}))["stockQty"], 1000);
+    ledger(&state);
+}
+
+#[test]
+fn cashier_discounts_price_overrides_and_tax_changes_are_gated() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 5000);
+    add_cashier(&state, "cashier"); login(&state, "cashier");
+    let session = open(&state, 1, 0);
+    let mut payload = checkout(session, product_id, 1000, 100, json!([{"method":"cash","amount":100}]));
+    payload["discount"] = json!(1);
+    fail(&state, "pos_checkout", payload.clone(), "pos.discount");
+    payload["discount"] = json!(0); payload["lines"][0]["unitPrice"] = json!(99);
+    fail(&state, "pos_checkout", payload.clone(), "pos.price_override");
+    payload["lines"][0]["unitPrice"] = json!(100); payload["lines"][0]["taxRate"] = json!(0);
+    fail(&state, "pos_checkout", payload.clone(), "errors.invalidTax");
+    payload["lines"][0].as_object_mut().unwrap().remove("taxRate");
+    call(&state, "pos_checkout", payload);
+    ledger(&state);
+}
+
+#[test]
+fn partial_refunds_preserve_header_discount_tax_and_cumulative_limits() {
+    let state = setup();
+    let product_id = product(&state, "P", 119, 3000);
+    let session = open(&state, 1, 1000);
+    let mut payload = checkout(session, product_id, 3000, 119, json!([{"method":"cash","amount":300}]));
+    payload["discount"] = json!(2500); payload["lines"][0]["discount"] = json!(1000);
+    let ticket = call(&state, "pos_checkout", payload);
+    let original = call(&state, "get_document", json!({"id":ticket["id"]}));
+    assert_eq!(original["totalTtc"], 241);
+    let line = original["lines"][0]["id"].clone();
+    let mut sum_ttc = 0; let mut sum_ht = 0; let mut sum_tax = 0;
+    for expected in [80, 81, 80] {
+        let refund = call(&state, "pos_refund", json!({"sessionId":session,"ticketId":ticket["id"],"method":"cash","lines":[{"lineId":line,"qty":1000}]}));
+        let credit = call(&state, "get_document", json!({"id":refund["id"]}));
+        assert_eq!(credit["totalTtc"], expected);
+        assert_eq!(credit["paid"], expected);
+        sum_ttc += credit["totalTtc"].as_i64().unwrap(); sum_ht += credit["totalHt"].as_i64().unwrap(); sum_tax += credit["totalTax"].as_i64().unwrap();
+    }
+    assert_eq!(json!(sum_ttc), original["totalTtc"]); assert_eq!(json!(sum_ht), original["totalHt"]); assert_eq!(json!(sum_tax), original["totalTax"]);
+    fail(&state, "pos_refund", json!({"sessionId":session,"ticketId":ticket["id"],"method":"cash","lines":[{"lineId":line,"qty":1}]}), "errors.refundLimit");
+    assert_eq!(call(&state, "get_product", json!({"id":product_id}))["stockQty"], 3000);
+    assert_eq!(call(&state, "register_report", json!({"sessionId":session}))["expected"], 1000);
+    assert_eq!(call(&state, "get_document", json!({"id":ticket["id"]}))["paid"], 0);
+    ledger(&state);
+}
+
+#[test]
+fn refund_failure_rolls_back_credit_and_stock_and_duplicates_are_rejected() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 1000);
+    let session = open(&state, 1, 0);
+    let ticket = call(&state, "pos_checkout", checkout(session, product_id, 1000, 100, json!([{"method":"card","amount":100}])));
+    let line = call(&state, "get_document", json!({"id":ticket["id"]}))["lines"][0]["id"].clone();
+    fail(&state, "pos_refund", json!({"sessionId":session,"ticketId":ticket["id"],"method":"cash","lines":[{"lineId":line,"qty":1000}]}), "errors.insufficientCash");
+    fail(&state, "pos_refund", json!({"sessionId":session,"ticketId":ticket["id"],"method":"card","lines":[{"lineId":line,"qty":500},{"lineId":line,"qty":500}]}), "errors.duplicateLine");
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM documents WHERE kind='credit'"), 0);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM sequences WHERE kind='credit'"), 0);
+        assert_eq!(scalar(connection, "SELECT stock_qty FROM products LIMIT 1"), 0);
+    });
+    ledger(&state);
+}
+
+#[test]
+fn conversion_cancel_and_yearly_numbering_do_not_double_stock() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 5000);
+    let delivery = draft(&state, "delivery", product_id, 1000, 100, "2026-12-08");
+    assert!(call(&state, "get_document", json!({"id":delivery}))["number"].is_null());
+    assert_eq!(validate(&state, delivery), "BL2026-00001");
+    let invoice = call(&state, "convert_document", json!({"id":delivery,"to":"invoice"}))["id"].as_i64().unwrap();
+    validate(&state, invoice);
+    assert_eq!(call(&state, "get_product", json!({"id":product_id}))["stockQty"], 4000);
+    fail(&state, "convert_document", json!({"id":delivery,"to":"invoice"}), "errors.constraint");
+    fail(&state, "cancel_document", json!({"id":delivery,"reason":"void"}), "errors.documentHasDependents");
+    call(&state, "cancel_document", json!({"id":invoice,"reason":"void"}));
+    call(&state, "cancel_document", json!({"id":delivery,"reason":"void"}));
+    fail(&state, "cancel_document", json!({"id":delivery,"reason":"again"}), "errors.documentImmutable");
+    assert_eq!(call(&state, "get_product", json!({"id":product_id}))["stockQty"], 5000);
+    let same_year = draft(&state, "delivery", product_id, 1000, 100, "2026-12-09");
+    assert_eq!(validate(&state, same_year), "BL2026-00002");
+    let next_year = draft(&state, "delivery", product_id, 1000, 100, "2027-01-01");
+    assert_eq!(validate(&state, next_year), "BL2027-00001");
+    fail(&state, "delete_draft", json!({"id":same_year}), "errors.documentImmutable");
+    ledger(&state);
+}
+
+#[test]
+fn invoice_conversion_shares_payments_and_credit_limits_with_original_ticket() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 2000);
+    let session = open(&state, 1, 0);
+    let ticket = call(&state, "pos_checkout", checkout(session, product_id, 2000, 100, json!([{"method":"cash","amount":200}])));
+    let original = call(&state, "get_document", json!({"id":ticket["id"]}));
+    let invoice = call(&state, "convert_document", json!({"id":ticket["id"],"to":"invoice"}))["id"].as_i64().unwrap();
+    validate(&state, invoice);
+    assert_eq!(call(&state, "get_document", json!({"id":invoice}))["paid"], 200);
+    fail(&state, "add_payment", json!({"documentId":invoice,"method":"card","amount":1}), "errors.paymentLimit");
+    call(&state, "pos_refund", json!({"sessionId":session,"ticketId":ticket["id"],"method":"cash","lines":[{"lineId":original["lines"][0]["id"],"qty":1000}]}));
+    let remaining = call(&state, "convert_document", json!({"id":invoice,"to":"credit"}))["id"].as_i64().unwrap();
+    assert_eq!(call(&state, "get_document", json!({"id":remaining}))["lines"][0]["qty"], 1000);
+    validate(&state, remaining);
+    call(&state, "add_payment", json!({"documentId":remaining,"method":"cash","amount":100,"sessionId":session}));
+    fail(&state, "convert_document", json!({"id":invoice,"to":"credit"}), "errors.refundLimit");
+    assert_eq!(call(&state, "get_product", json!({"id":product_id}))["stockQty"], 2000);
+    ledger(&state);
+}
+
+#[test]
+fn credits_cancel_in_validation_order_not_draft_creation_order() {
+    let state = setup();
+    let product_id = product(&state, "CreditOrder", 119, 3000);
+    let invoice = draft(&state, "invoice", product_id, 3000, 119, "2026-12-08");
+    validate(&state, invoice);
+    let mut credits = Vec::new();
+    for _ in 0..2 {
+        let credit = call(&state, "convert_document", json!({"id":invoice,"to":"credit"}))["id"].as_i64().unwrap();
+        call(&state, "save_document", json!({"id":credit,"kind":"credit","date":"2026-12-08","priceLevelId":1,"discount":0,"lines":[{"productId":product_id,"qty":1000,"unitPrice":119,"discount":0}]}));
+        credits.push(credit);
+    }
+    validate(&state, credits[1]);
+    validate(&state, credits[0]);
+    fail(&state, "cancel_document", json!({"id":credits[1],"reason":"earlier validation"}), "errors.laterCreditsExist");
+    call(&state, "cancel_document", json!({"id":credits[0],"reason":"latest validation"}));
+    call(&state, "cancel_document", json!({"id":credits[1],"reason":"remaining credit"}));
+    assert_eq!(call(&state, "get_product", json!({"id":product_id}))["stockQty"], 0);
+    ledger(&state);
+}
+
+#[test]
+fn registers_enforce_ownership_blind_close_and_finality() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 2000);
+    add_cashier(&state, "alice"); add_cashier(&state, "bob");
+    login(&state, "alice");
+    let session = open(&state, 1, 100);
+    assert_eq!(call(&state, "list_registers", json!({}))[0]["openSession"]["id"], session);
+    assert!(call(&state, "register_current", json!({"registerId":1})).get("expected").is_none());
+    fail(&state, "register_report", json!({"sessionId":session}), "errors.blindClose");
+    call(&state, "cash_move", json!({"sessionId":session,"kind":"in","amount":20,"reason":"float"}));
+    call(&state, "cash_move", json!({"sessionId":session,"kind":"out","amount":10,"reason":"safe"}));
+    login(&state, "bob");
+    fail(&state, "register_close", json!({"sessionId":session,"countedCash":110,"note":""}), "registers.manage");
+    fail(&state, "pos_checkout", checkout(session, product_id, 1000, 100, json!([{"method":"cash","amount":100}])), "registers.manage");
+    login(&state, "alice");
+    let close = call(&state, "register_close", json!({"sessionId":session,"countedCash":108,"note":"counted"}));
+    assert_eq!(close, json!({"expected":110,"counted":108,"difference":-2}));
+    assert_eq!(call(&state, "register_report", json!({"sessionId":session}))["expected"], 110);
+    fail(&state, "register_close", json!({"sessionId":session,"countedCash":110,"note":""}), "errors.registerClosed");
+    fail(&state, "cash_move", json!({"sessionId":session,"kind":"in","amount":1,"reason":"late"}), "errors.registerClosed");
+    fail(&state, "pos_checkout", checkout(session, product_id, 1000, 100, json!([{"method":"cash","amount":100}])), "errors.registerClosed");
+    assert_ne!(open(&state, 1, 108), session);
+    ledger(&state);
+}
+
+#[test]
+fn receipts_use_receive_permission_and_update_cost() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 0);
+    let role = call(&state, "save_role", json!({"name":"Receiver","permissions":["stock.receive","products.view"]}))["id"].as_i64().unwrap();
+    call(&state, "save_user", json!({"username":"receiver","displayName":"Receiver","roleId":role,"active":true,"password":"test-secret-123"}));
+    login(&state, "receiver");
+    let receipt = draft(&state, "receipt", product_id, 2500, 75, "2026-12-08");
+    assert_eq!(validate(&state, receipt), "BR2026-00001");
+    let product = call(&state, "get_product", json!({"id":product_id}));
+    assert_eq!(product["stockQty"], 2500); assert_eq!(product["cost"], 75);
+    fail(&state, "save_document", json!({"kind":"invoice","date":"2026-12-08","priceLevelId":1,"discount":0,"lines":[{"productId":product_id,"qty":1000,"unitPrice":100,"discount":0}]}), "documents.create");
+    ledger(&state);
+}
+
+#[test]
+fn document_tax_is_authoritative_and_failed_edits_preserve_drafts() {
+    let state = setup();
+    let product_id = product(&state, "Tax", 119, 1000);
+    let id = draft(&state, "invoice", product_id, 1000, 119, "2026-12-08");
+    let original = call(&state, "get_document", json!({"id":id}));
+    fail(&state, "save_document", json!({"id":id,"kind":"invoice","date":"2026-12-08","priceLevelId":1,"discount":0,"lines":[{"productId":product_id,"qty":1000,"unitPrice":119,"discount":0,"taxRate":0}]}), "errors.invalidTax");
+    assert_eq!(call(&state, "get_document", json!({"id":id})), original);
+    assert_eq!(original["totalHt"], 100);
+    assert_eq!(original["totalTax"], 19);
+    ledger(&state);
+}
+
+#[test]
+fn javascript_unsafe_integer_input_and_aggregate_overflow_are_rejected() {
+    let state = setup();
+    let mut input = product_input("Unsafe", 100, 0); input["cost"] = json!(MAX_SAFE + 1);
+    fail(&state, "save_product", input, "errors.overflow");
+    let product_id = product(&state, "P", MAX_SAFE, 2000);
+    let session = open(&state, 1, 0);
+    fail(&state, "pos_checkout", checkout(session, product_id, 2000, MAX_SAFE, json!([{"method":"cash","amount":MAX_SAFE}])), "errors.overflow");
+    state.inspect(|connection| { assert_eq!(scalar(connection, "SELECT COUNT(*) FROM documents"), 0); });
+    let float_input = json!({"productId":product_id,"countedQty":1.5,"reason":"fraction"});
+    fail(&state, "stock_adjust", float_input, "errors.invalid");
+    ledger(&state);
+}
+
+#[test]
+fn payment_caps_closed_session_and_paid_cancellation_are_enforced() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 1000);
+    let invoice = draft(&state, "invoice", product_id, 1000, 100, "2026-12-08"); validate(&state, invoice);
+    let session = open(&state, 1, 0);
+    call(&state, "add_payment", json!({"documentId":invoice,"method":"cash","amount":60,"sessionId":session}));
+    fail(&state, "add_payment", json!({"documentId":invoice,"method":"card","amount":41}), "errors.paymentLimit");
+    call(&state, "add_payment", json!({"documentId":invoice,"method":"card","amount":40}));
+    fail(&state, "cancel_document", json!({"id":invoice,"reason":"void"}), "errors.documentHasPayments");
+    call(&state, "register_close", json!({"sessionId":session,"countedCash":60,"note":""}));
+    fail(&state, "add_payment", json!({"documentId":invoice,"method":"cash","amount":1,"sessionId":session}), "errors.registerClosed");
+    ledger(&state);
+}
+
+#[test]
+fn journals_count_original_sale_once_even_after_conversion() {
+    let state = setup();
+    let product_id = product(&state, "P", 100, 1000);
+    let session = open(&state, 1, 0);
+    let ticket = call(&state, "pos_checkout", checkout(session, product_id, 1000, 100, json!([{"method":"cash","amount":100}])));
+    let invoice = call(&state, "convert_document", json!({"id":ticket["id"],"to":"invoice"}))["id"].as_i64().unwrap(); validate(&state, invoice);
+    let summary = call(&state, "daily_summary", json!({"date":common::today()}));
+    assert_eq!(summary["count"], 1); assert_eq!(summary["totalTtc"], 100);
+    assert_eq!(summary["payments"], json!([{"method":"cash","amount":100}]));
+    let printed = call(&state, "document_print_data", json!({"id":invoice}));
+    assert!(printed["company"].is_object()); assert_eq!(printed["document"]["id"], invoice);
+    ledger(&state);
+}
+
+#[test]
+fn settings_templates_categories_customers_and_defaults_are_persisted() {
+    let state = setup();
+    call(&state, "save_settings", json!({"values":{"company.name":"Shop","numbering.invoice":"INV"}}));
+    assert_eq!(call(&state, "get_settings", json!({}))["company.name"], "Shop");
+    fail(&state, "save_settings", json!({"values":{"numbering.invoice":"TK"}}), "errors.duplicatePrefix");
+    fail(&state, "delete_price_level", json!({"id":1}), "errors.defaultPriceLevel");
+    call(&state, "save_price_level", json!({"id":2,"name":"Wholesale","position":0,"isDefault":true}));
+    let category = call(&state, "save_category", json!({"name":"Food"}))["id"].clone();
+    call(&state, "delete_category", json!({"id":category}));
+    let customer = call(&state, "save_customer", json!({"name":"Customer","phone":"123","priceLevelId":2}));
+    assert_eq!(call(&state, "list_customers", json!({"query":"123","limit":10,"offset":0}))["rows"][0]["id"], customer["id"]);
+    let template = call(&state, "save_template", json!({"kind":"ticket","name":"Receipt","language":"fr","body":{"paper":"80mm","blocks":[]},"isDefault":true}));
+    let second = call(&state, "save_template", json!({"kind":"ticket","name":"Second","language":"en","body":{"paper":"80mm","blocks":[]},"isDefault":false}));
+    call(&state, "delete_template", json!({"id":template["id"]}));
+    let templates = call(&state, "list_templates", json!({"kind":"ticket"}));
+    assert_eq!(templates[0]["id"], second["id"]); assert_eq!(templates[0]["isDefault"], true); assert!(templates[0]["body"].is_object());
+}
+
+#[test]
+fn concurrent_checkouts_cannot_oversell() {
+    let state = std::sync::Arc::new(setup());
+    let product_id = product(&state, "P", 100, 1000);
+    let session = open(&state, 1, 0);
+    let mut handles = Vec::new();
+    for _ in 0..2 {
+        let state = state.clone();
+        handles.push(std::thread::spawn(move || state.execute("pos_checkout", checkout(session, product_id, 1000, 100, json!([{"method":"cash","amount":100}])))));
+    }
+    let results: Vec<_> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
+    assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+    assert_eq!(results.iter().filter(|result| result.as_ref().is_err_and(|error| error.message == "errors.insufficientStock")).count(), 1);
+    ledger(&state);
+}
+
+#[test]
+fn safe_output_failure_rolls_back_transaction() {
+    let state = setup();
+    state.inspect(|connection| {
+        connection.execute("INSERT INTO categories(id,name) VALUES(?,?)", params![MAX_SAFE, "Boundary"]).unwrap();
+    });
+    fail(&state, "save_category", json!({"name":"Overflow"}), "errors.overflow");
+    state.inspect(|connection| { assert_eq!(scalar(connection, "SELECT COUNT(*) FROM categories WHERE name='Overflow'"), 0); });
+}
+
+#[test]
+fn migration_is_idempotent_and_newer_databases_are_rejected() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    crate::db::initialize(&mut connection).unwrap();
+    connection.execute("UPDATE settings SET value='Persistent shop' WHERE key='company.name'", []).unwrap();
+    crate::db::initialize(&mut connection).unwrap();
+    assert_eq!(scalar(&connection, "PRAGMA user_version"), 1);
+    let company: String = connection.query_row("SELECT value FROM settings WHERE key='company.name'", [], |row| row.get(0)).unwrap();
+    assert_eq!(company, "Persistent shop");
+    connection.pragma_update(None, "user_version", 2).unwrap();
+    assert_eq!(crate::db::initialize(&mut connection).unwrap_err().message, "errors.databaseVersion");
+    assert_eq!(scalar(&connection, "PRAGMA user_version"), 2);
+}
+
+#[test]
+fn recursive_json_number_checks_reject_fractional_and_unsafe_values() {
+    for value in [json!({"nested":[1.5]}), json!(-0.5)] {
+        assert_eq!(common::check_numbers(&value).unwrap_err().message, "errors.invalid");
+    }
+    for value in [json!(MAX_SAFE + 1), json!(-MAX_SAFE - 1), json!(u64::MAX)] {
+        assert_eq!(common::check_numbers(&value).unwrap_err().message, "errors.overflow");
+    }
+    common::check_numbers(&json!({"values":[MAX_SAFE,-MAX_SAFE,0,1000]})).unwrap();
+    let state = setup();
+    fail(&state, "save_template", json!({"kind":"ticket","name":"Fractional","language":"fr","body":{"blocks":[],"margin":1.5},"isDefault":true}), "errors.invalid");
+    assert_eq!(call(&state, "list_templates", json!({})), json!([]));
+    ledger(&state);
+}

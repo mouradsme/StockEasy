@@ -1,0 +1,178 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Plus, Pencil, Check, Monitor, Unlock, Lock, ArrowLeftRight, FileText, RefreshCw, ChevronLeft, ChevronRight, ArrowLeft, X, Save } from 'lucide-svelte';
+  import { execute } from '../lib/api';
+  import { formatError } from '../lib/errors';
+  import { t } from '../lib/i18n.svelte';
+  import { can, session } from '../lib/session.svelte';
+  import { register, selectRegister, refreshRegister, type Register, type OpenSession } from '../lib/register.svelte';
+  import { loadSettings, setting, settingEnabled } from '../lib/settings.svelte';
+  import { fixed } from '../lib/money';
+  import RegisterOpenDialog from './RegisterOpenDialog.svelte';
+  import CashMoveDialog from './CashMoveDialog.svelte';
+  import RegisterCloseDialog from './RegisterCloseDialog.svelte';
+  import RegisterReport from './RegisterReport.svelte';
+
+  interface HistoryRow { id: number; registerId: number; userId: number; openingFloat: number; openedAt: string; closedAt: string | null; expectedCash: number | null; countedCash: number | null; difference: number | null; note: string }
+  let rows = $state<Register[]>([]);
+  let history = $state<HistoryRow[]>([]);
+  let tab = $state<'registers' | 'history'>('registers');
+  let loading = $state(false);
+  let historyLoading = $state(false);
+  let pending = $state(false);
+  let error = $state('');
+  let historyError = $state('');
+  let notice = $state('');
+  let historyRegister = $state<number | null>(null);
+  let from = $state('');
+  let to = $state('');
+  let offset = $state(0);
+  const limit = 25;
+  let reportId = $state<number | null>(null);
+  let opening = $state(false);
+  let openingId = $state<number | undefined>();
+  let moving = $state(false);
+  let movingId = $state<number | undefined>();
+  let closing = $state(false);
+  let closingId = $state<number | undefined>();
+  let editing = $state(false);
+  let editor: HTMLDialogElement;
+  const componentId = $props.id();
+  const headingId = `${componentId}-register-title`;
+  let editId = $state<number | null>(null);
+  let name = $state('');
+  let active = $state(true);
+  let editError = $state('');
+  let generation = 0;
+  let historyGeneration = 0;
+  const busy = $derived(loading || pending || register.loading);
+  const workstation = $derived(rows.find(item => item.id === register.id));
+  const page = $derived(history.slice(offset, offset + limit));
+  function money(value: number) { return `${fixed(value, Number(setting('currency.decimals', '2')))} ${setting('currency.symbol')}`; }
+  function owns(current: OpenSession) { return current.userId === session.user?.userId || can('registers.manage'); }
+
+  async function loadHistory(reset = false) {
+    const request = ++historyGeneration;
+    if (reset) offset = 0;
+    history = []; historyError = '';
+    if (!can('registers.manage')) { historyLoading = false; return; }
+    if (from && to && from > to) { historyError = t('errors.invalidDate'); historyLoading = false; return; }
+    historyLoading = true;
+    const filter = { registerId: historyRegister, from: from || null, to: to || null };
+    try {
+      const closed = new Map<number, HistoryRow>();
+      let batchOffset = 0;
+      while (true) {
+        const result = await execute<{ rows: HistoryRow[]; total: number }>('register_sessions', { ...filter, limit: 500, offset: batchOffset });
+        if (request !== historyGeneration) return;
+        for (const item of result.rows) if (item.closedAt) closed.set(item.id, item);
+        batchOffset += result.rows.length;
+        if (batchOffset >= result.total || result.rows.length === 0) break;
+      }
+      history = [...closed.values()].sort((left, right) => right.id - left.id);
+      if (offset >= history.length) offset = Math.max(0, Math.floor((history.length - 1) / limit) * limit);
+    } catch (cause) { if (request === historyGeneration) historyError = formatError(cause); }
+    finally { if (request === historyGeneration) historyLoading = false; }
+  }
+  async function load() {
+    const request = ++generation;
+    loading = true; error = '';
+    try {
+      const [result] = await Promise.all([execute<Register[]>('list_registers'), loadSettings()]);
+      if (request !== generation) return;
+      rows = result;
+      const selected = result.find(item => item.id === register.id);
+      if (register.id !== null && (!selected || (!selected.active && !selected.openSession))) await selectRegister(null);
+      else await refreshRegister();
+    } catch (cause) { if (request === generation) error = formatError(cause); }
+    finally { if (request === generation) loading = false; }
+  }
+  onMount(() => { void load(); return () => { generation++; historyGeneration++; }; });
+  $effect(() => {
+    if (!editor) return;
+    if (editing && !editor.open) editor.showModal();
+    else if (!editing && editor.open) editor.close();
+  });
+  async function choose(id: number) {
+    if (busy) return;
+    pending = true; error = '';
+    try { await selectRegister(id); }
+    catch (cause) { error = formatError(cause); }
+    finally { pending = false; }
+  }
+  function edit(item?: Register) {
+    editId = item?.id ?? null; name = item?.name ?? ''; active = item?.active ?? true; editError = ''; editing = true;
+  }
+  async function save() {
+    if (pending || !can('registers.manage')) return;
+    if (!name.trim() || new TextEncoder().encode(name.trim()).length > 100) { editError = t('errors.invalid'); return; }
+    pending = true; editError = ''; notice = '';
+    try {
+      await execute<{ id: number }>('save_register', { id: editId, name: name.trim(), active });
+      editing = false; notice = 'common.saved';
+      await load();
+    } catch (cause) { editError = formatError(cause); }
+    finally { pending = false; }
+  }
+  async function mutated() {
+    notice = 'common.success';
+    await load();
+    if (tab === 'history') await loadHistory();
+  }
+  async function closed() {
+    await mutated();
+    reportId = closingId ?? null;
+  }
+</script>
+
+<div class="page">
+  <header class="page-header"><h1>{t('registers.title')}</h1><div class="button-group">{#if reportId !== null}<button type="button" onclick={() => reportId = null}><ArrowLeft size={18} />{t('common.back')}</button>{:else}<button type="button" class="icon-button" title={t('common.refresh')} aria-label={t('common.refresh')} disabled={busy || historyLoading} onclick={() => { void load(); if (tab === 'history') void loadHistory(); }}><RefreshCw size={18} /></button>{#if can('registers.manage')}<button type="button" class="primary" disabled={busy} onclick={() => edit()}><Plus size={18} />{t('registers.new')}</button>{/if}{/if}</div></header>
+  {#if error}<p class="alert error" role="alert">{error}</p>{/if}
+  {#if notice}<p class="alert success" role="status">{t(notice)}</p>{/if}
+  {#if reportId !== null}<RegisterReport sessionId={reportId} />{:else}
+    <div class="toolbar"><Monitor size={18} /><span>{t('registers.selected')}: <strong>{workstation?.name ?? t('registers.noRegister')}</strong></span>{#if register.loading}<span role="status">{t('common.loading')}</span>{:else if register.id !== null}<span class="badge" class:success={!!register.current}>{t(register.current ? 'registers.opened' : 'registers.noSession')}</span>{/if}</div>
+    {#if can('registers.manage')}<nav class="tabs" aria-label={t('registers.title')}><button type="button" class:active={tab === 'registers'} aria-pressed={tab === 'registers'} disabled={busy} onclick={() => tab = 'registers'}>{t('registers.title')}</button><button type="button" class:active={tab === 'history'} aria-pressed={tab === 'history'} disabled={busy} onclick={() => { tab = 'history'; void loadHistory(); }}>{t('registers.history')}</button></nav>{/if}
+    {#if tab === 'registers'}
+      {#if loading}<p role="status">{t('common.loading')}</p>{:else}<div class="table-wrap section"><table><thead><tr><th>{t('registers.name')}</th><th>{t('common.status')}</th><th>{t('registers.session')}</th><th>{t('registers.openedBy')}</th><th>{t('registers.openedAt')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
+        {#each rows as item (item.id)}<tr aria-selected={item.id === register.id}>
+          <td><strong>{item.name}</strong>{#if item.id === register.id}<div class="field-help">{t('registers.selected')}</div>{/if}</td>
+          <td><span class="badge" class:success={item.active}>{t(item.active ? 'common.active' : 'common.inactive')}</span></td>
+          <td>{#if item.openSession}<span class="badge success">{t('registers.opened')} #{item.openSession.id}</span>{:else}{t('registers.noSession')}{/if}</td>
+          <td>{item.openSession?.userId ?? t('common.none')}</td><td>{item.openSession?.openedAt ?? t('common.none')}</td>
+          <td><div class="actions">
+            <button type="button" class="icon-button" title={t('registers.select')} aria-label={`${t('registers.select')} ${item.name}`} disabled={busy || !item.active || item.id === register.id} onclick={() => void choose(item.id)}>{#if item.id === register.id}<Check size={18} />{:else}<Monitor size={18} />{/if}</button>
+            {#if can('registers.manage')}<button type="button" class="icon-button" title={t('common.edit')} aria-label={`${t('common.edit')} ${item.name}`} disabled={busy} onclick={() => edit(item)}><Pencil size={18} /></button>{/if}
+            {#if can('registers.operate') && item.active && !item.openSession}<button type="button" title={t('registers.open')} disabled={busy} onclick={() => { openingId = item.id; opening = true; }}><Unlock size={18} />{t('registers.open')}</button>{/if}
+            {#if item.openSession && owns(item.openSession)}
+              {#if can('registers.operate')}<button type="button" class="icon-button" title={t('registers.cashMove')} aria-label={`${t('registers.cashMove')} ${item.name}`} disabled={busy} onclick={() => { movingId = item.openSession!.id; moving = true; }}><ArrowLeftRight size={18} /></button><button type="button" title={t('registers.close')} disabled={busy} onclick={() => { closingId = item.openSession!.id; closing = true; }}><Lock size={18} />{t('registers.close')}</button>{/if}
+              {#if (can('registers.manage') || can('registers.operate')) && !settingEnabled('registers.blindClose', true)}<button type="button" class="icon-button" title={t('registers.report')} aria-label={`${t('registers.report')} ${item.name}`} disabled={busy} onclick={() => reportId = item.openSession!.id}><FileText size={18} /></button>{/if}
+            {/if}
+          </div></td>
+        </tr>{:else}<tr><td colspan="6" class="empty-state">{t('common.empty')}</td></tr>{/each}
+      </tbody></table></div>{/if}
+    {:else if can('registers.manage')}
+      <form class="toolbar section" onsubmit={(event) => { event.preventDefault(); void loadHistory(true); }}>
+        <label class="field">{t('print.register')}<select bind:value={historyRegister} disabled={pending} onchange={() => void loadHistory(true)}><option value={null}>{t('common.all')}</option>{#each rows as item (item.id)}<option value={item.id}>{item.name}</option>{/each}</select></label>
+        <label class="field">{t('common.from')}<input type="date" bind:value={from} max={to || undefined} onchange={() => void loadHistory(true)} /></label><label class="field">{t('common.to')}<input type="date" bind:value={to} min={from || undefined} onchange={() => void loadHistory(true)} /></label>
+        <button type="submit" disabled={historyLoading}>{t('common.filter')}</button>
+      </form>
+      {#if historyError}<p class="alert error" role="alert">{historyError}</p>{/if}
+      {#if historyLoading}<p role="status">{t('common.loading')}</p>{:else if !historyError}<div class="table-wrap"><table><thead><tr><th>{t('registers.session')}</th><th>{t('print.register')}</th><th>{t('registers.openedBy')}</th><th>{t('registers.openedAt')}</th><th>{t('registers.closedAt')}</th><th class="numeric">{t('registers.countedCash')}</th><th class="numeric">{t('registers.difference')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
+        {#each page as item (item.id)}<tr><td>{item.id}</td><td>{rows.find(row => row.id === item.registerId)?.name ?? item.registerId}</td><td>{item.userId}</td><td>{item.openedAt}</td><td>{item.closedAt}</td><td class="numeric">{item.countedCash === null ? t('common.none') : money(item.countedCash)}</td><td class="numeric">{item.difference === null ? t('common.none') : money(item.difference)}</td><td><button type="button" class="icon-button" title={t('registers.report')} aria-label={`${t('registers.report')} ${item.id}`} onclick={() => reportId = item.id}><FileText size={18} /></button></td></tr>{:else}<tr><td colspan="8" class="empty-state">{t('common.empty')}</td></tr>{/each}
+      </tbody></table></div><footer class="pagination"><span>{t('common.results', { count: history.length })}</span><div class="button-group"><button type="button" class="icon-button" title={t('common.previous')} aria-label={t('common.previous')} disabled={offset === 0} onclick={() => offset -= limit}><ChevronLeft size={18} /></button><span>{t('common.pageOf', { page: Math.floor(offset / limit) + 1, total: Math.max(1, Math.ceil(history.length / limit)) })}</span><button type="button" class="icon-button" title={t('common.next')} aria-label={t('common.next')} disabled={offset + limit >= history.length} onclick={() => offset += limit}><ChevronRight size={18} /></button></div></footer>{/if}
+    {/if}
+  {/if}
+</div>
+
+<RegisterOpenDialog bind:open={opening} registerId={openingId} ondone={mutated} />
+<CashMoveDialog bind:open={moving} sessionId={movingId} ondone={mutated} />
+<RegisterCloseDialog bind:open={closing} sessionId={closingId} ondone={closed} />
+
+<dialog bind:this={editor} class="dialog" aria-labelledby={headingId} aria-busy={pending} oncancel={(event) => { if (pending) event.preventDefault(); }} onclose={() => editing = false}>
+  <header class="dialog-header"><h2 id={headingId}>{t(editId === null ? 'registers.new' : 'common.edit')}</h2><button type="button" class="icon-button ghost" title={t('common.close')} aria-label={t('common.close')} disabled={pending} onclick={() => editing = false}><X size={18} /></button></header>
+  <form onsubmit={(event) => { event.preventDefault(); void save(); }}><div class="dialog-body form-grid">
+    {#if editError}<p class="alert error full" role="alert">{editError}</p>{/if}
+    <label class="field full">{t('registers.name')}<input bind:value={name} required maxlength={100} disabled={pending} /></label>
+    <label class="checkbox full"><input type="checkbox" bind:checked={active} disabled={pending || !!rows.find(item => item.id === editId)?.openSession} />{t('registers.active')}</label>
+  </div><footer class="dialog-footer"><button type="button" disabled={pending} onclick={() => editing = false}>{t('common.cancel')}</button><button type="submit" disabled={pending || !can('registers.manage')}><Save size={18} />{t(pending ? 'common.saving' : 'common.save')}</button></footer></form>
+</dialog>

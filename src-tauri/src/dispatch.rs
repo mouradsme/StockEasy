@@ -1,0 +1,31 @@
+use crate::{commands, error::{AppError, Result}, models::Session};
+use rusqlite::Connection;
+use serde_json::Value;
+
+pub fn dispatch(connection: &Connection, command: &str, payload: &Value, session: Option<&Session>, next_session: &mut Option<i64>) -> Result<Value> {
+    match command {
+        "setup_status" | "create_first_admin" | "login" | "session" | "logout" | "change_own_password" | "set_own_language"
+        | "list_users" | "save_user" | "list_roles" | "save_role" | "delete_role" => commands::users::handle(connection, command, payload, session, next_session),
+        "get_settings" | "save_settings" => commands::settings::handle(connection, command, payload),
+        "list_categories" | "save_category" | "delete_category" | "list_price_levels" | "save_price_level" | "delete_price_level"
+        | "search_products" | "lookup_barcode" | "get_product" | "save_product" | "delete_product" => commands::catalog::handle(connection, command, payload, crate::permissions::user(session)?),
+        "list_customers" | "save_customer" => commands::customers::handle(connection, command, payload),
+        "stock_list" | "stock_movements" | "stock_adjust" => commands::stock::handle(connection, command, payload, crate::permissions::user(session)?),
+        "list_documents" | "get_document" | "save_document" | "delete_draft" | "validate_document" | "cancel_document" | "convert_document" | "add_payment" | "document_print_data" => commands::documents::handle(connection, command, payload, crate::permissions::user(session)?),
+        "list_registers" | "save_register" | "register_open" | "register_current" | "cash_move" | "register_close" | "register_sessions" | "register_report" => commands::registers::handle(connection, command, payload, crate::permissions::user(session)?),
+        "pos_checkout" | "pos_refund" | "pos_recent_tickets" => commands::pos::handle(connection, command, payload, crate::permissions::user(session)?),
+        "sales_journal" | "daily_summary" => commands::journal::handle(connection, command, payload),
+        "activity_log" => commands::activity::list(connection, payload),
+        "list_templates" | "save_template" | "delete_template" => commands::templates::handle(connection, command, payload),
+        _ => Err(AppError::denied("errors.unknownCommand")),
+    }
+}
+
+pub fn mutates(command: &str) -> bool {
+    matches!(command, "create_first_admin" | "login" | "logout" | "change_own_password" | "set_own_language"
+        | "save_user" | "save_role" | "delete_role" | "save_settings" | "save_category" | "delete_category"
+        | "save_price_level" | "delete_price_level" | "save_product" | "delete_product" | "save_customer"
+        | "stock_adjust" | "save_document" | "delete_draft" | "validate_document" | "cancel_document"
+        | "convert_document" | "add_payment" | "save_register" | "register_open" | "cash_move" | "register_close"
+        | "pos_checkout" | "pos_refund" | "save_template" | "delete_template")
+}

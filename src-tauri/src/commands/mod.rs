@@ -1,0 +1,11 @@
+pub(crate) mod activity;
+pub(crate) mod catalog;
+pub(crate) mod customers;
+pub(crate) mod documents;
+pub(crate) mod journal;
+pub(crate) mod pos;
+pub(crate) mod registers;
+pub(crate) mod settings;
+pub(crate) mod stock;
+pub(crate) mod templates;
+pub(crate) mod users;

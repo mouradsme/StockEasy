@@ -1,0 +1,27 @@
+:root[data-theme='clair'] {
+  --bg: #f3f5f6;
+  --surface: #ffffff;
+  --surface-alt: #f7f9fa;
+  --text: #1d292d;
+  --muted: #59676e;
+  --border: #d9e0e3;
+  --primary: #166b4d;
+  --primary-hover: #10533b;
+  --primary-soft: #e5f2eb;
+  --on-primary: #ffffff;
+  --danger: #b32b3a;
+  --danger-soft: #fcecef;
+  --warning: #855600;
+  --warning-soft: #fff4d9;
+  --success: #176344;
+  --success-soft: #e6f4ea;
+  --focus: #16775b;
+  --overlay: rgb(15 25 30 / 45%);
+  --shadow: 0 8px 28px rgb(18 36 43 / 12%);
+  --font-body: 'IBM Plex Sans Variable', 'Segoe UI', sans-serif;
+  --font-heading: 'Manrope Variable', 'IBM Plex Sans Variable', sans-serif;
+  --radius: 6px;
+  --sidebar-width: 216px;
+  --control-height: 36px;
+  color-scheme: light;
+}

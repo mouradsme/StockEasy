@@ -1,0 +1,103 @@
+<script module lang="ts">
+  export interface Product {
+    id: number; sku: string; name: string; unit: string; taxRate: number; cost: number;
+    stockQty: number; minStock: number; active: boolean; categoryId: number | null;
+    prices: { priceLevelId: number; price: number }[]; barcodes: string[];
+  }
+  export interface PriceLevel { id: number; name: string; position: number; isDefault: boolean }
+  export interface Category { id: number; name: string }
+</script>
+
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Save, X, Plus, Trash2 } from 'lucide-svelte';
+  import { execute } from '../lib/api';
+  import { errorMessage } from '../lib/errors';
+  import { t } from '../lib/i18n.svelte';
+  import { can } from '../lib/session.svelte';
+  import { navigate, router } from '../lib/router.svelte';
+  import MoneyInput from '../lib/ui/MoneyInput.svelte';
+  import QtyInput from '../lib/ui/QtyInput.svelte';
+
+  let { id = router.params.id ? Number(router.params.id) : null, onsaved = () => navigate('products'), onclose = () => navigate('products') }:
+    { id?: number | null; onsaved?: () => void; onclose?: () => void } = $props();
+  const editorId = $props.id();
+  let product = $state<Omit<Product, 'id' | 'stockQty'>>({ sku: '', name: '', unit: '', taxRate: 0, cost: 0, minStock: 0, active: true, categoryId: null, prices: [], barcodes: [] });
+  let levels = $state<PriceLevel[]>([]);
+  let categories = $state<Category[]>([]);
+  let initialStock = $state(0);
+  let decimals = $state(2);
+  let loading = $state(true);
+  let ready = $state(false);
+  let pending = $state(false);
+  let error = $state('');
+  let saved = $state(false);
+  let alive = true;
+
+  async function load() {
+    loading = true; error = '';
+    try {
+      const [nextCategories, nextLevels, existing, settings] = await Promise.all([
+        execute<Category[]>('list_categories'), execute<PriceLevel[]>('list_price_levels'),
+        id === null ? Promise.resolve(null) : execute<Product>('get_product', { id }),
+        execute<Record<string, string>>('get_settings')
+      ]);
+      if (!alive) return;
+      decimals = Number(settings['currency.decimals'] ?? '2');
+      categories = nextCategories; levels = nextLevels;
+      if (existing) product = existing;
+      else if (can('prices.edit')) product.prices = levels.map(level => ({ priceLevelId: level.id, price: 0 }));
+      ready = true;
+    } catch (cause) { if (alive) error = errorMessage(cause); }
+    finally { if (alive) loading = false; }
+  }
+  onMount(() => { void load(); return () => { alive = false; }; });
+  async function save(event: SubmitEvent) {
+    event.preventDefault();
+    if (pending || loading || !ready || !can('products.edit')) return;
+    pending = true; error = ''; saved = false;
+    try {
+      await execute('save_product', { ...product, id, initialStock: id === null && can('stock.adjust') ? initialStock : null });
+      saved = true; onsaved();
+    } catch (cause) { error = errorMessage(cause); }
+    finally { pending = false; }
+  }
+</script>
+
+<section aria-label={t(id === null ? 'products.new' : 'products.edit')}>
+  <header class="page-header"><h2>{t(id === null ? 'products.new' : 'products.edit')}</h2><button class="icon-button" title={t('common.close')} aria-label={t('common.close')} disabled={pending} onclick={onclose}><X size={18} /></button></header>
+  {#if error}<p class="alert error" role="alert">{error}</p>{/if}
+  {#if saved}<p class="alert success" role="status">{t('common.saved')}</p>{/if}
+  {#if loading}<p role="status">{t('common.loading')}</p>{:else if !ready}<button onclick={() => void load()}>{t('common.retry')}</button>{:else}
+    <form onsubmit={save}>
+      <fieldset disabled={pending || !can('products.edit')}>
+        <div class="form-grid">
+          <label class="field">{t('products.sku')}<input bind:value={product.sku} required maxlength={100} /></label>
+          <label class="field">{t('products.name')}<input bind:value={product.name} required maxlength={300} /></label>
+          <label class="field">{t('products.unit')}<input bind:value={product.unit} required maxlength={32} list={`${editorId}-units`} /></label>
+          <datalist id={`${editorId}-units`}><option value={t('products.unitPiece')}></option><option value={t('products.unitKg')}></option><option value={t('products.unitLitre')}></option></datalist>
+          <label class="field">{t('products.category')}<select bind:value={product.categoryId}><option value={null}>{t('common.none')}</option>{#each categories as category}<option value={category.id}>{category.name}</option>{/each}</select></label>
+          <label class="field" for={`${editorId}-cost`}>{t('products.cost')}<MoneyInput id={`${editorId}-cost`} bind:value={product.cost} {decimals} min={0} required /></label>
+          <label class="field" for={`${editorId}-tax`}>{t('products.tax')}<MoneyInput id={`${editorId}-tax`} bind:value={product.taxRate} min={0} max={10000} required /></label>
+          <label class="field" for={`${editorId}-minimum`}>{t('products.minStock')}<QtyInput id={`${editorId}-minimum`} bind:value={product.minStock} min={0} required /></label>
+          {#if id === null && can('stock.adjust')}<label class="field" for={`${editorId}-initial`}>{t('products.initialStock')}<QtyInput id={`${editorId}-initial`} bind:value={initialStock} min={0} required /></label>{/if}
+          <label class="checkbox"><input type="checkbox" bind:checked={product.active} />{t('products.active')}</label>
+        </div>
+      </fieldset>
+      <fieldset disabled={pending || !can('products.edit') || !can('prices.edit')}>
+        <legend>{t('products.prices')}</legend>
+        <div class="form-grid">{#each levels as level}
+          {@const index = product.prices.findIndex(price => price.priceLevelId === level.id)}
+          {#if index >= 0}<label class="field" for={`${editorId}-price-${level.id}`}>{level.name}<MoneyInput id={`${editorId}-price-${level.id}`} bind:value={product.prices[index].price} {decimals} min={0} required /></label>
+          {:else if can('products.edit') && can('prices.edit')}<button type="button" onclick={() => product.prices = [...product.prices, { priceLevelId: level.id, price: 0 }]}><Plus size={16} />{level.name}</button>{/if}
+        {/each}</div>
+      </fieldset>
+      <fieldset disabled={pending || !can('products.edit')}>
+        <legend>{t('products.barcodes')}</legend>
+        {#each product.barcodes as _, index}<div class="toolbar"><input aria-label={t('products.barcode')} bind:value={product.barcodes[index]} required maxlength={200} />{#if can('products.edit')}<button type="button" class="icon-button danger" title={t('common.delete')} aria-label={t('common.delete')} onclick={() => product.barcodes = product.barcodes.filter((_, position) => position !== index)}><Trash2 size={16} /></button>{/if}</div>{/each}
+        {#if can('products.edit')}<button type="button" disabled={product.barcodes.length >= 100} onclick={() => product.barcodes = [...product.barcodes, '']}><Plus size={16} />{t('products.addBarcode')}</button>{/if}
+      </fieldset>
+      <footer class="dialog-footer"><button type="button" disabled={pending} onclick={onclose}>{t('common.cancel')}</button>{#if can('products.edit')}<button type="submit" disabled={pending || saved}><Save size={16} />{t(pending ? 'common.saving' : 'common.save')}</button>{/if}</footer>
+    </form>
+  {/if}
+</section>

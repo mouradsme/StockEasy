@@ -1,0 +1,32 @@
+{
+  "name": "stockeasy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "npm run check && vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json && node scripts/check-langs.mjs && node scripts/check-themes.mjs",
+    "test": "vitest run",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --lib --config profile.dev.debug=0 --config profile.dev.incremental=false",
+    "test:ui:build": "cargo build --manifest-path src-tauri/Cargo.toml --no-default-features --example ui_harness --config profile.dev.debug=0 --config profile.dev.incremental=false",
+    "test:ui": "python scripts/test-ui.py",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.0.0",
+    "@fontsource-variable/manrope": "^5.2.0",
+    "@fontsource-variable/ibm-plex-sans": "^5.2.0",
+    "lucide-svelte": "^0.468.0",
+    "svelte": "^5.0.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^6.0.0",
+    "@tauri-apps/cli": "^2.0.0",
+    "@types/node": "^24.0.0",
+    "svelte-check": "^4.0.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.0.0",
+    "vitest": "^3.2.0"
+  }
+}

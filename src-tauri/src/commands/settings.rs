@@ -1,0 +1,46 @@
+use crate::{common, error::{AppError, Result}};
+use rusqlite::{params, Connection};
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashSet};
+
+pub fn get(connection: &Connection) -> Result<BTreeMap<String, String>> {
+    let mut statement = connection.prepare("SELECT key,value FROM settings ORDER BY key")?;
+    let values = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
+    Ok(values)
+}
+
+pub fn flag(connection: &Connection, key: &str) -> Result<bool> {
+    Ok(connection.query_row("SELECT value FROM settings WHERE key=?", [key], |row| row.get::<_, String>(0))? == "1")
+}
+
+pub fn handle(connection: &Connection, command: &str, payload: &Value) -> Result<Value> {
+    if command == "get_settings" { return common::encode(get(connection)?); }
+    #[derive(Deserialize)] struct Input { values: BTreeMap<String, String> }
+    let input: Input = common::decode(payload)?;
+    let mut settings = get(connection)?;
+    for (key, value) in &input.values {
+        if !settings.contains_key(key) || value.len() > 10_000 || value.contains('\0') { return Err(AppError::invalid("errors.invalidSetting")); }
+        match key.as_str() {
+            "stock.allowNegative" | "registers.blindClose" => if value != "0" && value != "1" { return Err(AppError::invalid("errors.invalidSetting")); },
+            "currency.decimals" => {
+                if !["0", "1", "2", "3", "4"].contains(&value.as_str()) { return Err(AppError::invalid("errors.invalidSetting")); }
+                let count: i64 = connection.query_row("SELECT (SELECT COUNT(*) FROM products)+(SELECT COUNT(*) FROM documents)+(SELECT COUNT(*) FROM register_sessions)", [], |row| row.get(0))?;
+                if count > 0 && settings.get(key) != Some(value) { return Err(AppError::conflict("errors.currencyLocked")); }
+            }
+            key if key.starts_with("numbering.") => {
+                common::text(value, 24)?;
+                if !value.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_') { return Err(AppError::invalid("errors.invalidSetting")); }
+            }
+            "currency.code" | "currency.symbol" => common::text(value, 16)?,
+            _ => {}
+        }
+        settings.insert(key.clone(), value.clone());
+    }
+    let mut prefixes = HashSet::new();
+    for (key, value) in &settings {
+        if key.starts_with("numbering.") && !prefixes.insert(value.clone()) { return Err(AppError::conflict("errors.duplicatePrefix")); }
+    }
+    for (key, value) in input.values { connection.execute("UPDATE settings SET value=? WHERE key=?", params![value, key])?; }
+    Ok(Value::Null)
+}
