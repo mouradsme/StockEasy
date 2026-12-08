@@ -5,7 +5,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 pub const ALL: &[&str] = &[
-    "pos.sell", "pos.discount", "pos.price_override", "pos.refund", "products.view", "products.edit", "products.delete",
+    "pos.sell", "pos.on_account", "pos.discount", "pos.price_override", "pos.refund", "products.view", "products.edit", "products.delete",
     "prices.edit", "customers.edit", "customers.debts", "dashboard.view", "stock.view", "stock.adjust", "stock.receive", "documents.view", "documents.create",
     "documents.validate", "documents.cancel", "journal.view", "journal.activity", "registers.operate", "registers.manage",
     "templates.edit", "users.manage", "settings.edit",
@@ -58,7 +58,11 @@ pub fn authorize(connection: &Connection, command: &str, payload: &Value, sessio
             return require(session, permission);
         }
         "cancel_document" => "documents.cancel",
-        "convert_document" | "add_payment" => "documents.create",
+        "convert_document" => "documents.create",
+        "add_payment" => {
+            let session = user(session)?;
+            return if has(session, "documents.create") || has(session, "customers.debts") || has(session, "pos.on_account") { Ok(()) } else { Err(AppError::denied("documents.create")) };
+        }
         "document_print_data" => {
             let session = user(session)?;
             if has(session, "documents.view") { return Ok(()); }

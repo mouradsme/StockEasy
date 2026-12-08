@@ -93,5 +93,6 @@
   "debtSettled": "This debt already has settlements",
   "debtOverpaid": "The amount exceeds what remains",
   "defaultRegister": "The default register cannot be deleted or disabled",
-  "registerInUse": "This register has history: disable it instead"
+  "registerInUse": "This register has history: disable it instead",
+  "onAccountCustomer": "A sale on account needs a customer"
 }

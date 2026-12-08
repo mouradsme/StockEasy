@@ -74,6 +74,7 @@ pub struct PaymentInput { pub method: String, pub amount: i64 }
 pub struct CheckoutInput {
     pub session_id: i64, pub customer_id: Option<i64>, pub price_level_id: i64,
     pub discount: i64, pub lines: Vec<LineInput>, pub payments: Vec<PaymentInput>,
+    #[serde(default)] pub on_account: bool, #[serde(default)] pub due_date: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -500,7 +500,7 @@
 <style>
   .builder {
     display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr);
-    height: max(560px, calc(100dvh - 15.5rem)); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); overflow: hidden;
+    height: max(560px, calc(100vh - 15.5rem)); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); overflow: hidden;
   }
   .builder.json-mode { grid-template-columns: minmax(320px, 1fr) minmax(0, 1.2fr); }
   .builder-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .5rem .75rem; border-bottom: 1px solid var(--border); background: var(--surface-alt); }
@@ -591,7 +591,7 @@
 
   @media (max-width: 1280px) {
     .builder { grid-template-columns: 270px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
-    .inspector { grid-column: 1; grid-row: 3; border-inline-start: 0; border-top: 1px solid var(--border); border-inline-end: 1px solid var(--border); max-height: 50dvh; }
+    .inspector { grid-column: 1; grid-row: 3; border-inline-start: 0; border-top: 1px solid var(--border); border-inline-end: 1px solid var(--border); max-height: 50vh; }
     .stage { grid-row: 2 / 4; grid-column: 2; }
   }
   @media (max-width: 850px) {

@@ -10,9 +10,10 @@
   import CustomerEditor, { type Customer } from './CustomerEditor.svelte';
   import DebtDialog, { type DebtDraft } from './customer/DebtDialog.svelte';
   import SettleDialog from './customer/SettleDialog.svelte';
+  import CollectDialog from './customer/CollectDialog.svelte';
   import type { PriceLevel } from './ProductEditor.svelte';
 
-  interface OpenItem { type: 'document' | 'debt'; id: number; kind: string; number: string | null; date: string; amount: number; balance: number; reason: string; days: number }
+  interface OpenItem { type: 'document' | 'debt'; id: number; kind: string; number: string | null; date: string; amount: number; balance: number; reason: string; days: number; dueDate: string | null; overdue: boolean }
   interface Debt { id: number; direction: 'weOwe' | 'theyOwe'; amount: number; reason: string; date: string; settled: number; settlements: { id: number; amount: number; method: string; note: string; createdAt: string }[] }
   interface Detail {
     customer: Customer;
@@ -36,6 +37,8 @@
   let debtDraft = $state<DebtDraft | null>(null);
   let settleOpen = $state(false);
   let settling = $state<{ id: number; remaining: number; direction: 'weOwe' | 'theyOwe' }>({ id: 0, remaining: 0, direction: 'weOwe' });
+  let collectOpen = $state(false);
+  let collecting = $state({ id: 0, label: '', remaining: 0 });
   let generation = 0;
   const moneyUnit = $derived(unitOf());
 
@@ -62,6 +65,7 @@
   const topMax = $derived(Math.max(1, ...(detail?.topProducts.map(item => item.amount) ?? [])));
   const level = $derived(levels.find(item => item.id === detail?.customer.priceLevelId));
 
+  function collect(item: OpenItem) { collecting = { id: item.id, label: itemLabel(item), remaining: item.balance }; collectOpen = true; }
   function openDocument(documentId: number, kind: string) { navigate('documents', { id: String(documentId), kind }); }
   function newDebt() { debtDraft = null; debtOpen = true; }
   function editDebt(debt: Debt) { debtDraft = { id: debt.id, direction: debt.direction, amount: debt.amount, reason: debt.reason, date: debt.date, settled: debt.settled }; debtOpen = true; }
@@ -118,9 +122,10 @@
       <div class="table-wrap"><table><thead><tr><th>{t('common.description')}</th><th>{t('common.date')}</th><th>{t('customers.age')}</th><th class="numeric">{t('customers.theyOwe')}</th><th class="numeric">{t('customers.weOwe')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
         {#each detail.openItems as item (`${item.type}-${item.id}`)}{@const debt = item.type === 'debt' ? detail.debts.find(entry => entry.id === item.id) : undefined}<tr>
           <td>{itemLabel(item)}</td><td>{item.date}</td>
-          <td><span class="age" class:overdue={item.days >= detail.reminderDays}>{t('customers.days', { count: item.days })}</span></td>
+          <td><span class="age" class:overdue={item.overdue}>{#if item.dueDate}{t('customers.dueOn', { date: item.dueDate })}{:else}{t('customers.days', { count: item.days })}{/if}</span></td>
           <td class="numeric">{item.balance > 0 ? money(item.balance) : ''}</td><td class="numeric">{item.balance < 0 ? money(-item.balance) : ''}</td>
           <td><div class="actions">
+            {#if item.type === 'document' && item.balance > 0 && (can('documents.create') || can('customers.debts') || can('pos.on_account'))}<button type="button" onclick={() => collect(item)}><HandCoins size={16} />{t('customers.collect')}</button>{/if}
             {#if item.type === 'document'}<button type="button" class="icon-button" title={t('common.open')} aria-label={`${t('common.open')} ${itemLabel(item)}`} onclick={() => openDocument(item.id, item.kind)}><ExternalLink size={16} /></button>
             {:else if debt && can('customers.debts')}<button type="button" onclick={() => settle(debt)}><HandCoins size={16} />{t(debt.direction === 'weOwe' ? 'customers.settlePay' : 'customers.settleCollect')}</button>{/if}
           </div></td>
@@ -147,6 +152,7 @@
 
     <CustomerEditor bind:open={editing} id={customer.id} onsaved={() => void load()} />
     <DebtDialog bind:open={debtOpen} customerId={customer.id} customerName={customer.name} initial={debtDraft} ondone={() => void load()} />
+    <CollectDialog bind:open={collectOpen} documentId={collecting.id} label={collecting.label} remaining={collecting.remaining} ondone={() => void load()} />
     <SettleDialog bind:open={settleOpen} debtId={settling.id} remaining={settling.remaining} direction={settling.direction} ondone={() => void load()} />
   {/if}
 </div>

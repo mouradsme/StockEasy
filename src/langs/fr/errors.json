@@ -93,5 +93,6 @@
   "debtSettled": "Cette dette a déjà des règlements",
   "debtOverpaid": "Le montant dépasse le reste à régler",
   "defaultRegister": "La caisse par défaut ne peut pas être supprimée ni désactivée",
-  "registerInUse": "Cette caisse a un historique : désactivez-la plutôt"
+  "registerInUse": "Cette caisse a un historique : désactivez-la plutôt",
+  "onAccountCustomer": "Une vente à terme nécessite un client"
 }

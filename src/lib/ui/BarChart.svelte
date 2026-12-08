@@ -59,5 +59,4 @@
   .hit { fill: transparent; cursor: default; }
   .tooltip { position: absolute; top: 0; transform: translateX(-50%); display: grid; gap: .1rem; padding: .4rem .6rem; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: .8rem; pointer-events: none; white-space: nowrap; z-index: 2; }
   .tooltip span { font-variant-numeric: tabular-nums; color: var(--muted); }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

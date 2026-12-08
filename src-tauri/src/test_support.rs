@@ -586,3 +586,36 @@ fn customer_balances_debts_reminders_and_low_stock() {
     assert_eq!(notes["stockCount"], 1);
     ledger(&state);
 }
+
+#[test]
+fn on_account_checkout_leaves_a_balance_paid_in_installments() {
+    let state = setup();
+    let product_id = product(&state, "P", 1000, 10000);
+    let customer = call(&state, "save_customer", json!({"name":"Term","phone":"","priceLevelId":null}))["id"].as_i64().unwrap();
+    let session = open(&state, 1, 0);
+    let mut sale = checkout(session, product_id, 2000, 1000, json!([{"method":"cash","amount":500}]));
+    sale["onAccount"] = json!(true);
+    fail(&state, "pos_checkout", sale.clone(), "errors.onAccountCustomer");
+    sale["customerId"] = json!(customer);
+    sale["dueDate"] = json!("2000-01-01");
+    fail(&state, "pos_checkout", sale.clone(), "errors.invalidDate");
+    let tomorrow = (chrono::Local::now() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+    sale["dueDate"] = json!(tomorrow);
+    let mut plain = sale.clone(); plain["onAccount"] = json!(false); plain["dueDate"] = Value::Null;
+    fail(&state, "pos_checkout", plain, "errors.insufficientPayment");
+    let ticket = call(&state, "pos_checkout", sale)["id"].as_i64().unwrap();
+    let total = call(&state, "get_document", json!({"id":ticket}))["totalTtc"].as_i64().unwrap();
+    let detail = call(&state, "customer_detail", json!({"id":customer}));
+    assert_eq!(detail["balance"]["theyOwe"], total - 500);
+    assert_eq!(detail["openItems"][0]["dueDate"], tomorrow);
+    assert_eq!(detail["openItems"][0]["overdue"], false);
+    call(&state, "add_payment", json!({"documentId":ticket,"method":"cash","amount":700,"sessionId":session}));
+    call(&state, "add_payment", json!({"documentId":ticket,"method":"transfer","amount":total - 1200}));
+    fail(&state, "add_payment", json!({"documentId":ticket,"method":"cash","amount":1}), "errors.paymentLimit");
+    assert_eq!(call(&state, "customer_detail", json!({"id":customer}))["openItems"], json!([]));
+    add_cashier(&state, "cashier"); login(&state, "cashier");
+    let mut denied = checkout(session, product_id, 1000, 1000, json!([]));
+    denied["onAccount"] = json!(true); denied["customerId"] = json!(customer);
+    fail(&state, "pos_checkout", denied, "pos.on_account");
+    ledger(&state);
+}

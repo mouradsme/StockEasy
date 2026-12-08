@@ -5,6 +5,11 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 fn checkout(connection: &Connection, mut input: CheckoutInput, user: &Session) -> Result<Value> {
+    if input.on_account {
+        permissions::require(user, "pos.on_account")?;
+        if input.customer_id.is_none() { return Err(AppError::invalid("errors.onAccountCustomer")); }
+        if let Some(due) = &input.due_date { if common::date(due)? < common::date(&common::today())? { return Err(AppError::invalid("errors.invalidDate")); } }
+    } else if input.due_date.is_some() { return Err(AppError::invalid("errors.invalid")); }
     super::registers::owned(connection, input.session_id, user, true)?;
     if input.payments.len() > 20 { return Err(AppError::invalid("errors.invalid")); }
     money::rate(input.discount)?;
@@ -31,13 +36,14 @@ fn checkout(connection: &Connection, mut input: CheckoutInput, user: &Session) -
     }, user, true, Some(input.session_id))?;
     let total = super::documents::get(connection, id)?.total_ttc;
     let tendered = payments.values().try_fold(0, |sum, amount| money::add(sum, *amount))?;
-    if tendered < total { return Err(AppError::conflict("errors.insufficientPayment")); }
+    if tendered < total && !input.on_account { return Err(AppError::conflict("errors.insufficientPayment")); }
     let cash = payments.remove("cash").unwrap_or(0);
     let noncash = tendered - cash;
     if noncash > total { return Err(AppError::conflict("errors.nonCashOverpayment")); }
-    let applied_cash = total - noncash;
-    let change = tendered - total;
+    let applied_cash = cash.min(total - noncash);
+    let change = (tendered - total).max(0);
     let number = super::documents::validate(connection, id, user)?;
+    if input.on_account { connection.execute("UPDATE documents SET due_date=? WHERE id=?", rusqlite::params![input.due_date, id])?; }
     for (method, amount) in payments { super::documents::record_payment(connection, id, &method, amount, Some(input.session_id), user)?; }
     if applied_cash > 0 { super::documents::record_payment(connection, id, "cash", applied_cash, Some(input.session_id), user)?; }
     Ok(json!({ "id": id, "number": number, "change": change }))
