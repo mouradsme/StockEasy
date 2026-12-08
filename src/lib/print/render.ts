@@ -13,7 +13,14 @@ function own(record: Record<string, unknown>, key: string): unknown { return Obj
 function scalar(value: unknown): string { return typeof value === 'string' || typeof value === 'number' && Number.isFinite(value) ? String(value) : ''; }
 function safeInteger(value: unknown): number { if (!Number.isSafeInteger(value)) throw new RangeError('errors.overflow'); return value as number; }
 
-export function render(template: Template, data: PrintData, language = 'fr'): string {
+export interface RenderOptions {
+  /** Builder preview: tags each block with data-block, draws the page margins and keeps empty blocks selectable. */
+  annotate?: boolean;
+  /** Text shown in the builder for a block that prints nothing with the current data, by block type. */
+  emptyLabels?: Partial<Record<Block['type'], string>>;
+}
+
+export function render(template: Template, data: PrintData, language = 'fr', options: RenderOptions = {}): string {
   const checked = validateTemplate(template);
   const selected = printLocale(language);
   const label = (key: string) => printText(key, selected.code);
@@ -82,6 +89,13 @@ export function render(template: Template, data: PrintData, language = 'fr'): st
     }
   }
 
+  function annotatedHtml(block: Block, index: number): string {
+    const html = blockHtml(block);
+    if (!options.annotate) return html;
+    if (!html || /^<(\w+)[^>]*><\/\1>$/.test(html)) return `<section class="empty-block" data-block="${index}">${escapeHtml(options.emptyLabels?.[block.type] ?? label(block.type))}</section>`;
+    return html.replace(/^<(\w+)/, `<$1 data-block="${index}"`);
+  }
+
   const { top, right, bottom, left } = checked.margins;
   const width = checked.paper === 'A4' ? 210 : 80;
   const css = `
@@ -99,6 +113,12 @@ export function render(template: Template, data: PrintData, language = 'fr'): st
     .totals { break-inside: avoid; } .grand-total { font-weight: bold; border-top: .3mm solid rgb(0 0 0); }
     .words { margin-block: 3mm; } .footer { font-size: 9pt; } .document-status { display: block; border: .3mm solid rgb(0 0 0); padding: 1mm; }
     @media screen { body { padding-block: 5mm; } }
-  `;
-  return `<!doctype html><html lang="${escapeHtml(selected.code)}" dir="${selected.dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; base-uri 'none'; form-action 'none'"><title>${escapeHtml(title)} ${escapeHtml(document.number ?? '')}</title><style>${css}</style></head><body>${checked.blocks.map(blockHtml).join('')}</body></html>`;
+  ` + (options.annotate ? `
+    html { min-height: 100%; } body { width: auto; margin: ${top}mm ${right}mm ${bottom}mm ${left}mm; padding: 0; outline: .2mm dashed rgb(150 170 160 / 60%); outline-offset: 0; }
+    [data-block] { cursor: pointer; border-radius: 1mm; outline: .35mm solid transparent; outline-offset: 1mm; transition: outline-color 120ms ease, background 120ms ease; }
+    [data-block]:hover { outline-color: rgb(14 104 71 / 35%); }
+    [data-block][data-selected] { outline-color: rgb(14 104 71); background: rgb(14 104 71 / 5%); }
+    .empty-block { padding: 2mm; border: .3mm dashed rgb(150 160 155); color: rgb(110 120 115); font-size: 9pt; text-align: center; }
+  ` : '');
+  return `<!doctype html><html lang="${escapeHtml(selected.code)}" dir="${selected.dir}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src 'none'; base-uri 'none'; form-action 'none'"><title>${escapeHtml(title)} ${escapeHtml(document.number ?? '')}</title><style>${css}</style></head><body>${checked.blocks.map(annotatedHtml).join('')}</body></html>`;
 }

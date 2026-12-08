@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Store, ShoppingBasket, Wallet, Package, Boxes, Files, UsersRound, ChartNoAxesCombined, ShieldCheck, Settings2, Printer, SlidersHorizontal, LogOut, Activity, RefreshCw } from 'lucide-svelte';
+  import { Store, ShoppingBasket, Wallet, Package, Boxes, Files, UsersRound, ChartNoAxesCombined, ShieldCheck, Settings2, Printer, SlidersHorizontal, LogOut, Activity, RefreshCw, PanelLeftClose, PanelLeftOpen } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte';
   import { can, session, logout } from '../lib/session.svelte';
   import { router, navigate, confirmNavigation, type Route } from '../lib/router.svelte';
@@ -24,19 +24,28 @@
   let cartDirty = $state(false);
   let loggingOut = $state(false);
   let activity = $state(false);
-  const menu = $derived([
-    { route:'pos', icon:ShoppingBasket, allowed:can('pos.sell') },
-    { route:'registers', icon:Wallet, allowed:can('registers.operate') || can('registers.manage') },
-    { route:'products', icon:Package, allowed:can('products.view') },
-    { route:'stock', icon:Boxes, allowed:can('stock.view') },
-    { route:'documents', icon:Files, allowed:can('documents.view') || can('documents.create') || can('stock.receive') },
-    { route:'customers', icon:UsersRound, allowed:can('customers.edit') },
-    { route:'journal', icon:ChartNoAxesCombined, allowed:can('journal.view') || can('journal.activity') },
-    { route:'templates', icon:Printer, allowed:can('templates.edit') },
-    { route:'users', icon:ShieldCheck, allowed:can('users.manage') },
-    { route:'settings', icon:Settings2, allowed:can('settings.edit') },
-    { route:'preferences', icon:SlidersHorizontal, allowed:true }
-  ].filter(item => item.allowed));
+  let collapsed = $state(readCollapsed());
+  function readCollapsed() { try { return localStorage.getItem('stockeasy.sidebar') === 'collapsed'; } catch { return false; } }
+  function toggleSidebar() { collapsed = !collapsed; try { localStorage.setItem('stockeasy.sidebar', collapsed ? 'collapsed' : 'expanded'); } catch {} }
+  const groups = $derived([
+    { heading:'sales', items:[
+      { route:'pos', icon:ShoppingBasket, allowed:can('pos.sell') },
+      { route:'registers', icon:Wallet, allowed:can('registers.operate') || can('registers.manage') } ] },
+    { heading:'catalog', items:[
+      { route:'products', icon:Package, allowed:can('products.view') },
+      { route:'stock', icon:Boxes, allowed:can('stock.view') } ] },
+    { heading:'management', items:[
+      { route:'documents', icon:Files, allowed:can('documents.view') || can('documents.create') || can('stock.receive') },
+      { route:'customers', icon:UsersRound, allowed:can('customers.edit') },
+      { route:'journal', icon:ChartNoAxesCombined, allowed:can('journal.view') || can('journal.activity') } ] },
+    { heading:'administration', items:[
+      { route:'templates', icon:Printer, allowed:can('templates.edit') },
+      { route:'users', icon:ShieldCheck, allowed:can('users.manage') },
+      { route:'settings', icon:Settings2, allowed:can('settings.edit') },
+      { route:'preferences', icon:SlidersHorizontal, allowed:true } ] }
+  ].map(group => ({ ...group, items:group.items.filter(item => item.allowed) })).filter(group => group.items.length));
+  const menu = $derived(groups.flatMap(group => group.items));
+  const initials = $derived((session.user?.displayName || session.user?.username || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toLocaleUpperCase()).join(''));
   const page = $derived(menu.some(item => item.route === router.current) ? router.current : menu[0]?.route ?? 'preferences');
   async function initialize() {
     loading = true; error = '';
@@ -52,16 +61,25 @@
   onMount(initialize);
 </script>
 
-<div class="app-shell">
+<div class="app-shell" class:collapsed>
   <aside class="sidebar">
-    <div class="brand"><Store size={25}/>{t('common.appName')}</div>
+    <div class="brand"><span class="brand-mark"><Store size={19}/></span><span class="brand-name">{t('common.appName')}</span></div>
     <nav aria-label={t('common.menu')}>
-      {#each menu as item}<button aria-current={page === item.route ? 'page' : undefined} onclick={() => navigate(item.route as Route)}><item.icon size={19}/><span>{t(`nav.${item.route}`)}</span></button>{/each}
+      {#each groups as group}
+        <div class="nav-group">
+          <span class="nav-heading" aria-hidden={collapsed}>{t(`nav.${group.heading}`)}</span>
+          {#each group.items as item}<button aria-current={page === item.route ? 'page' : undefined} title={collapsed ? t(`nav.${item.route}`) : undefined} onclick={() => navigate(item.route as Route)}><item.icon size={19}/><span class="nav-label">{t(`nav.${item.route}`)}</span></button>{/each}
+        </div>
+      {/each}
     </nav>
-    <div class="sidebar-footer"><strong>{session.user?.displayName}</strong><small>{session.user?.username}</small><button class="ghost" onclick={signOut} disabled={loggingOut}><LogOut size={18}/>{t('common.logout')}</button></div>
+    <div class="sidebar-footer">
+      <div class="user-chip"><span class="avatar" aria-hidden="true">{initials}</span><span class="user-meta"><strong class="truncate">{session.user?.displayName}</strong><small class="truncate">{session.user?.username}</small></span></div>
+      <button class="ghost logout" title={collapsed ? t('common.logout') : undefined} onclick={signOut} disabled={loggingOut}><LogOut size={18}/><span class="nav-label">{t('common.logout')}</span></button>
+      <button class="ghost collapse-toggle" aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')} title={t(collapsed ? 'nav.expand' : 'nav.collapse')} aria-expanded={!collapsed} onclick={toggleSidebar}>{#if collapsed}<PanelLeftOpen size={18}/>{:else}<PanelLeftClose size={18}/><span class="nav-label">{t('nav.collapse')}</span>{/if}</button>
+    </div>
   </aside>
   <main class="main-content">
-    <header class="topbar"><strong>{setting('company.name', t('common.appName'))}</strong><button class="ghost" onclick={() => navigate('registers')} disabled={!can('registers.operate') && !can('registers.manage')}><Wallet size={17}/><span class:success={!!register.current} class="badge">{t(register.current ? 'registers.opened' : 'registers.noSession')}</span>{#if register.current}<span class="muted">{t('registers.session')} {register.current.id}</span>{/if}</button></header>
+    <header class="topbar"><div class="topbar-title">{#if setting('company.name', '')}<span class="muted">{setting('company.name', '')}</span><span class="crumb-sep" aria-hidden="true">/</span>{/if}<strong>{t(`nav.${page}`)}</strong></div><button class="ghost register-pill" onclick={() => navigate('registers')} disabled={!can('registers.operate') && !can('registers.manage')}><Wallet size={17}/><span class:success={!!register.current} class="badge">{t(register.current ? 'registers.opened' : 'registers.noSession')}</span>{#if register.current}<span class="muted">{t('registers.session')} {register.current.id}</span>{/if}</button></header>
     {#if error}<div class="page"><p class="alert error" role="alert">{error}</p><button onclick={initialize}><RefreshCw size={18}/>{t('common.retry')}</button></div>{/if}
     {#if loading}<p class="page" role="status">{t('common.loading')}</p>{:else if !error}
       {#if can('pos.sell')}<div hidden={page !== 'pos'}><Pos ondirty={value => cartDirty = value}/></div>{/if}
@@ -82,10 +100,27 @@
 </div>
 
 <style>
-  .brand { display:flex; gap:.6rem; align-items:center; }
-  .brand :global(svg) { color:var(--primary); }
-  .sidebar-footer { display:grid; gap:.35rem; padding-inline:.65rem; }
-  .sidebar-footer small { color:var(--muted); }
-  .sidebar-footer button { justify-content:flex-start; padding-inline:0; margin-top:.35rem; }
+  .brand-mark { display:grid; place-items:center; width:32px; height:32px; border-radius:9px; background:var(--sidebar-active-text); color:var(--sidebar-bg); flex-shrink:0; }
+  .brand-name { white-space:nowrap; }
+  .nav-group { display:flex; flex-direction:column; gap:.15rem; }
+  .nav-label { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sidebar-footer { display:grid; gap:.25rem; }
+  .user-chip { display:flex; align-items:center; gap:.6rem; padding:.35rem .5rem .55rem; min-width:0; }
+  .avatar { display:grid; place-items:center; width:32px; height:32px; border-radius:50%; background:var(--sidebar-active-bg); color:var(--sidebar-active-text); font:700 .8rem var(--font-heading); flex-shrink:0; }
+  .user-meta { display:grid; min-width:0; line-height:1.25; }
+  .user-meta small { color:var(--sidebar-muted); }
+  .sidebar-footer button { justify-content:flex-start; color:var(--sidebar-muted); gap:.75rem; padding-inline:.65rem; }
+  .sidebar-footer button:hover:not(:disabled) { background:var(--sidebar-hover); color:var(--sidebar-text); }
+  @media (min-width: 851px) {
+    .collapsed .brand { justify-content:center; padding-inline:0; }
+    .collapsed .brand-name, .collapsed .nav-label, .collapsed .user-meta { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+    .collapsed .nav-heading { height:1px; padding:0; margin:.5rem .4rem; overflow:hidden; color:transparent; background:var(--sidebar-border); }
+    .collapsed .sidebar nav button, .collapsed .sidebar-footer button { justify-content:center; padding-inline:0; }
+    .collapsed .user-chip { justify-content:center; padding-inline:0; }
+  }
+  .topbar-title { display:flex; align-items:center; gap:.5rem; min-width:0; font-size:.95rem; }
+  .crumb-sep { color:var(--border); }
+  .register-pill { gap:.5rem; }
   .journal-tabs { padding-bottom:0; }
+  @media (max-width: 850px) { .collapse-toggle, .user-chip { display:none; } .sidebar-footer { display:flex; } }
 </style>

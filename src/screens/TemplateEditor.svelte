@@ -7,14 +7,14 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Save, X, RotateCcw, Printer } from 'lucide-svelte';
+  import { Save, ArrowLeft, RotateCcw, Printer } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t, translate, locale, languages } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { defaultTemplate, serializeTemplate, parseTemplate, sampleData, render, printHtml } from '../lib/print';
-  import JsonEditor from '../lib/ui/TemplateEditor.svelte';
+  import TemplateBuilder from '../lib/ui/TemplateBuilder.svelte';
   let { id = router.params.id ? Number(router.params.id) : null, duplicate = false, initialKind = 'invoice', onsaved = () => navigate('templates'), onclose = () => navigate('templates') }:
     { id?: number | null; duplicate?: boolean; initialKind?: TemplateKind; onsaved?: () => void; onclose?: () => void } = $props();
   let name = $state('');
@@ -33,7 +33,7 @@
   let alive = true;
   const preview = $derived.by(() => {
     const data = sampleData(kind === 'zreport' ? 'ticket' : kind, language);
-    data.company = { ...data.company, ...company };
+    data.company = { ...data.company, ...Object.fromEntries(Object.entries(company).filter(([, item]) => item !== '')) };
     if (kind === 'zreport') {
       data.document.kind = 'zreport'; data.customer = null;
       data.document.lines = data.document.lines.map(line => ({ ...line, name: translate(language, 'registers.sales'), sku: '' }));
@@ -80,20 +80,40 @@
   function reset() { if (window.confirm(t('common.unsavedChanges'))) { value = defaults(); saved = false; } }
 </script>
 
-<section>
-  <header class="page-header"><h2>{t(duplicate ? 'templates.duplicate' : id === null ? 'templates.new' : 'templates.edit')}</h2><button class="icon-button" title={t('common.close')} aria-label={t('common.close')} disabled={pending || printing} onclick={onclose}><X size={18} /></button></header>
-  {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if saved}<p class="alert success" role="status">{t('common.saved')}</p>{/if}
-  {#if loading}<p role="status">{t('common.loading')}</p>{:else if !ready}<button onclick={() => void load()}>{t('common.retry')}</button>{:else}
-    <form onsubmit={save}>
-      <fieldset disabled={pending || printing || !can('templates.edit')}><div class="form-grid">
-        <label class="field">{t('templates.name')}<input bind:value={name} required maxlength={200} /></label>
+<section class="template-editor">
+  <form onsubmit={save}>
+    <header class="editor-head">
+      <button type="button" class="icon-button ghost" title={t('common.back')} aria-label={t('common.back')} disabled={pending || printing} onclick={onclose}><ArrowLeft size={19} /></button>
+      <div class="editor-title"><h2>{t(duplicate ? 'templates.duplicate' : id === null ? 'templates.new' : 'templates.edit')}</h2></div>
+      <span class="spacer"></span>
+      {#if ready}
+        {#if can('templates.edit')}<button type="button" class="ghost" disabled={pending || printing} onclick={reset}><RotateCcw size={16} />{t('templates.reset')}</button>{/if}
+        <button type="button" disabled={!valid || pending || printing} onclick={() => void testPrint()}><Printer size={16} />{t('templates.testPrint')}</button>
+        <button type="button" disabled={pending || printing} onclick={onclose}>{t('common.cancel')}</button>
+        {#if can('templates.edit')}<button type="submit" disabled={!valid || pending || printing || saved}><Save size={16} />{t(pending ? 'common.saving' : 'common.save')}</button>{/if}
+      {/if}
+    </header>
+    {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if saved}<p class="alert success" role="status">{t('common.saved')}</p>{/if}
+    {#if loading}<p role="status" class="muted">{t('common.loading')}</p>{:else if !ready}<button type="button" onclick={() => void load()}>{t('common.retry')}</button>{:else}
+      <fieldset class="meta" disabled={pending || printing || !can('templates.edit')}>
+        <label class="field name">{t('templates.name')}<input bind:value={name} required maxlength={200} /></label>
         <label class="field">{t('templates.kind')}<select bind:value={kind}>{#each templateKinds as item}<option value={item}>{t(item === 'zreport' ? 'registers.report' : `documents.${item}`)}</option>{/each}</select></label>
         <label class="field">{t('templates.language')}<select bind:value={language}>{#each languages as item}<option value={item.code}>{item.name}</option>{/each}</select></label>
-        <label class="checkbox"><input type="checkbox" bind:checked={isDefault} />{t('templates.isDefault')}</label>
-      </div></fieldset>
-      <div class="toolbar">{#if can('templates.edit')}<button type="button" disabled={pending || printing} onclick={reset}><RotateCcw size={16} />{t('templates.reset')}</button>{/if}<button type="button" disabled={!valid || pending || printing} onclick={() => void testPrint()}><Printer size={16} />{t('templates.testPrint')}</button><span class="badge">{t('templates.sample')}</span></div>
-      <fieldset disabled={pending || printing || !can('templates.edit')}><JsonEditor bind:value bind:valid kind={kind === 'zreport' ? 'ticket' : kind} {language} data={preview} /></fieldset>
-      <footer class="dialog-footer"><button type="button" disabled={pending || printing} onclick={onclose}>{t('common.cancel')}</button>{#if can('templates.edit')}<button type="submit" disabled={!valid || pending || printing || saved}><Save size={16} />{t(pending ? 'common.saving' : 'common.save')}</button>{/if}</footer>
-    </form>
-  {/if}
+        <label class="checkbox default-toggle"><input type="checkbox" bind:checked={isDefault} />{t('templates.isDefault')}</label>
+        <span class="badge sample">{t('templates.sample')}</span>
+      </fieldset>
+      <TemplateBuilder bind:value bind:valid kind={kind === 'zreport' ? 'ticket' : kind} {language} data={preview} readonly={pending || printing || !can('templates.edit')} />
+    {/if}
+  </form>
 </section>
+
+<style>
+  .template-editor form { display: flex; flex-direction: column; gap: 1rem; }
+  .editor-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+  .editor-title { display: grid; line-height: 1.2; }
+  .meta { display: flex; align-items: end; gap: .75rem 1rem; flex-wrap: wrap; border: 0; padding: 0; }
+  .meta .field { min-width: 170px; }
+  .meta .name { flex: 1; min-width: 220px; }
+  .default-toggle { white-space: nowrap; }
+  .sample { margin-inline-start: auto; align-self: center; }
+</style>

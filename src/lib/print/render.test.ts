@@ -89,4 +89,15 @@ describe('template schema', () => {
     template.margins.right = 35;
     expect(() => validateTemplate(template)).toThrow('errors.invalidTemplate');
   });
+  it('annotates blocks for the visual builder only when asked', () => {
+    const data = sampleData();
+    data.customer = null;
+    const template = defaultTemplate();
+    expect(render(template, data, 'en')).not.toContain('data-block');
+    const html = render(template, data, 'en', { annotate: true, emptyLabels: { customer: '<Customer>' } });
+    template.blocks.forEach((_, index) => expect(html).toContain(`data-block="${index}"`));
+    expect(html).toContain('class="empty-block" data-block="2">&lt;Customer&gt;</section>');
+    data.company = { 'currency.decimals': '2' };
+    expect(render(template, data, 'en', { annotate: true })).toContain('class="empty-block" data-block="0">Company</section>');
+  });
 });

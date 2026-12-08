@@ -2,6 +2,7 @@ export type * from './types';
 export { fields, templateFields, companyFields, customerFields, lineColumns, totalFields } from './fields';
 export { parseTemplate, serializeTemplate, validateTemplate } from './schema';
 export { render, escapeHtml } from './render';
+export type { RenderOptions } from './render';
 export { printHtml } from './print';
 export type { PrintOptions } from './print';
 export { defaultTemplate, defaultTemplates, defaults } from './defaults';
