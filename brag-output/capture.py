@@ -331,7 +331,7 @@ def capture(url):
                 snap("invoice-paid")
                 assert backend.execute("get_product", {"id": created["id"]})["stockQty"] == 22000
                 evidence["checks"].append("delivery validation, invoice conversion and payment without duplicate stock decrement")
-                navigate("documents")
+                button("common", "back").click()
                 page.locator(".page-header").get_by_role("combobox").select_option("receipt")
                 button("documents", "new").click()
                 picker = page.get_by_role("group", name=text("documents", "addLine"), exact=True)
@@ -351,7 +351,7 @@ def capture(url):
                 snap("journal")
                 page.get_by_role("tab", name=text("journal", "daily"), exact=True).click()
                 snap("journal-daily")
-                page.evaluate("location.hash = '/activity'")
+                button("nav", "activity", page.locator("main")).click()
                 expect(page.get_by_role("heading", name=text("activity", "title"), exact=True)).to_be_visible()
                 snap("activity")
                 navigate("templates")
