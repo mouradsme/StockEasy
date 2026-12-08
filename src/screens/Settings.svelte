@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Save, RefreshCw } from 'lucide-svelte';
+  import { Save, RefreshCw, DatabaseZap } from 'lucide-svelte';
+  import { loadDemoData, demoCompany } from '../lib/demo';
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -14,6 +15,26 @@
   let error = $state('');
   let generation = 0;
   const prefixes = ['ticket', 'delivery', 'invoice', 'credit', 'receipt'];
+  const showDemo = import.meta.env.DEV;
+  let demoStock = $state(true);
+  let demoCompanyFill = $state(true);
+  let demoPending = $state(false);
+  let demoNotice = $state('');
+  let demoError = $state('');
+  async function seed() {
+    if (demoPending || pending) return;
+    demoPending = true; demoNotice = ''; demoError = '';
+    try {
+      const result = await loadDemoData({ withStock: demoStock && can('stock.adjust') });
+      if (demoCompanyFill && can('settings.edit')) {
+        const current = await execute<Record<string, string>>('get_settings');
+        const missing = Object.fromEntries(Object.entries(demoCompany).filter(([key]) => !current[key]?.trim()));
+        if (Object.keys(missing).length) { await saveSettings({ ...current, ...missing }); values = { ...current, ...missing }; }
+      }
+      demoNotice = t('settings.demoLoaded', { products: result.products, customers: result.customers, skipped: result.skipped });
+    } catch (cause) { demoError = errorMessage(cause); }
+    finally { demoPending = false; }
+  }
   async function load() {
     const request = ++generation; loading = true; error = ''; saved = false;
     try { const result = await execute<Record<string, string>>('get_settings'); if (request === generation) { values = result; ready = true; } }
@@ -51,5 +72,25 @@
       <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.registers')}</legend><label class="checkbox"><input type="checkbox" checked={values['registers.blindClose'] === '1'} onchange={(event) => values['registers.blindClose'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.blindClose')}</label></fieldset>
       {#if can('settings.edit')}<footer class="dialog-footer"><button type="submit" disabled={pending}><Save size={18} />{t(pending ? 'common.saving' : 'settings.save')}</button></footer>{/if}
     </form>
+    {#if showDemo && can('products.edit') && can('customers.edit')}
+      <section class="demo card" aria-labelledby="demo-title">
+        <div class="demo-head"><DatabaseZap size={20} /><h2 id="demo-title">{t('settings.demoData')}</h2><span class="badge warning">{t('settings.devOnly')}</span></div>
+        <p class="field-help">{t('settings.demoDataHint')}</p>
+        {#if demoError}<p class="alert error" role="alert">{demoError}</p>{/if}{#if demoNotice}<p class="alert success" role="status">{demoNotice}</p>{/if}
+        <div class="row">
+          {#if can('stock.adjust')}<label class="checkbox"><input type="checkbox" bind:checked={demoStock} disabled={demoPending} />{t('settings.demoStock')}</label>{/if}
+          {#if can('settings.edit')}<label class="checkbox"><input type="checkbox" bind:checked={demoCompanyFill} disabled={demoPending} />{t('settings.demoCompany')}</label>{/if}
+          <span class="spacer"></span>
+          <button type="button" class="primary" disabled={demoPending || pending} onclick={() => void seed()}><DatabaseZap size={17} />{t(demoPending ? 'common.loading' : 'settings.loadDemo')}</button>
+        </div>
+      </section>
+    {/if}
   {/if}
 </div>
+
+<style>
+  .demo { margin-top: 1.5rem; padding: 1.1rem 1.25rem; display: grid; gap: .75rem; border-style: dashed; }
+  .demo-head { display: flex; align-items: center; gap: .6rem; }
+  .demo-head h2 { font-size: 1.05rem; }
+  .demo .field-help { margin: 0; }
+</style>

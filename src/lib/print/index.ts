@@ -8,4 +8,5 @@ export type { PrintOptions } from './print';
 export { defaultTemplate, defaultTemplates, defaults } from './defaults';
 export { sampleData, sample } from './sample';
 export { numberToWords, amountToWords, toWords } from './words';
-export { renderZReport, renderZ, zReportData } from './zreport';
+export { renderZReport, renderZ, zReportData } from './zreport';export { templatePresets, presetTemplate } from './presets';
+export type { TemplatePreset, PresetKind } from './presets';

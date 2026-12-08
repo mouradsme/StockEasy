@@ -13,10 +13,10 @@
   import { t, translate, locale, languages } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { navigate, router } from '../lib/router.svelte';
-  import { defaultTemplate, serializeTemplate, parseTemplate, sampleData, render, printHtml } from '../lib/print';
+  import { defaultTemplate, serializeTemplate, parseTemplate, sampleData, render, printHtml, presetTemplate, type TemplatePreset } from '../lib/print';
   import TemplateBuilder from '../lib/ui/TemplateBuilder.svelte';
-  let { id = router.params.id ? Number(router.params.id) : null, duplicate = false, initialKind = 'invoice', onsaved = () => navigate('templates'), onclose = () => navigate('templates') }:
-    { id?: number | null; duplicate?: boolean; initialKind?: TemplateKind; onsaved?: () => void; onclose?: () => void } = $props();
+  let { id = router.params.id ? Number(router.params.id) : null, duplicate = false, initialKind = 'invoice', preset = null, onsaved = () => navigate('templates'), onclose = () => navigate('templates') }:
+    { id?: number | null; duplicate?: boolean; initialKind?: TemplateKind; preset?: TemplatePreset | null; onsaved?: () => void; onclose?: () => void } = $props();
   let name = $state('');
   let kind = $state<TemplateKind>('invoice');
   let language = $state('fr');
@@ -57,7 +57,10 @@
         name = duplicate ? `${row.name} (${t('common.copy')})` : row.name;
         kind = row.kind; language = row.language; isDefault = !duplicate && row.isDefault;
         value = JSON.stringify(row.body, null, 2);
-      } else { kind = initialKind; language = locale.code; isDefault = !rows.some(row => row.kind === kind); value = defaults(); }
+      } else {
+        kind = preset?.kind ?? initialKind; language = locale.code; isDefault = !rows.some(row => row.kind === kind);
+        if (preset) { name = t(`templates.presets.${preset.id}.name`); value = serializeTemplate(presetTemplate(preset.id) ?? defaultTemplate()); } else value = defaults();
+      }
       ready = true;
     } catch (cause) { if (alive) error = errorMessage(cause); } finally { if (alive) loading = false; }
   }

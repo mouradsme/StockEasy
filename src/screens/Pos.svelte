@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { Search, ScanBarcode, Plus, Trash2, ShoppingBasket, CreditCard, Printer, History, RotateCcw, ChevronLeft, ChevronRight, UserRound, X } from 'lucide-svelte';
+  import { onMount, untrack } from 'svelte';
+  import { Search, ScanBarcode, Plus, Trash2, ShoppingBasket, CreditCard, Printer, History, RotateCcw, ChevronLeft, ChevronRight, UserRound, UserPlus, Check, X } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { t, locale } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { register } from '../lib/register.svelte';
-  import { navigate } from '../lib/router.svelte';
+  import { navigate, router } from '../lib/router.svelte';
   import { setting } from '../lib/settings.svelte';
   import { errorMessage } from '../lib/errors';
   import { fixed } from '../lib/money';
@@ -37,6 +37,10 @@
   let customers = $state<Customer[]>([]);
   let customerOffset = $state(0);
   let customerTotal = $state(0);
+  let creatingCustomer = $state(false);
+  let savingCustomer = $state(false);
+  let customerError = $state('');
+  let draft = $state({ name:'', phone:'', address:'', nif:'', email:'', priceLevelId:null as number|null });
   let loading = $state(false);
   let busy = $state(false);
   let error = $state('');
@@ -74,6 +78,12 @@
     } catch (cause) { error = errorMessage(cause); }
   }
   onMount(() => { void initialize(); return () => { generation++; customerGeneration++; }; });
+  // The screen stays mounted while hidden; refresh the catalogue whenever the cashier comes back to it.
+  let wasVisible = true;
+  $effect(() => {
+    const visible = router.current === 'pos';
+    untrack(() => { if (visible && !wasVisible && levels.length) void search(); wasVisible = visible; });
+  });
   function add(product:Product) {
     try { lines = addProduct(lines,product,priceLevelId); error = ''; lastSale = null; }
     catch (cause) { error = errorMessage(cause); }
@@ -115,6 +125,23 @@
       if (request === customerGeneration) { customers = result.rows.filter(customer => customer.active); customerTotal = result.total; }
     } catch (cause) { error = errorMessage(cause); }
   }
+  function startCustomer() {
+    draft = { name:customerQuery.trim(), phone:'', address:'', nif:'', email:'', priceLevelId:null };
+    customerError = ''; creatingCustomer = true;
+  }
+  async function createCustomer(event:SubmitEvent) {
+    event.preventDefault();
+    if (savingCustomer || busy || !can('customers.edit')) return;
+    savingCustomer = true; customerError = '';
+    try {
+      const name = draft.name.trim();
+      const { id } = await execute<{id:number}>('save_customer',{ ...draft, name, nis:'', rc:'', ai:'', active:true, id:null });
+      const created:Customer = { id, name, priceLevelId:draft.priceLevelId, active:true };
+      creatingCustomer = false; customerQuery = '';
+      await reprice(created.priceLevelId ?? levels.find(level => level.isDefault)?.id ?? priceLevelId, created);
+    } catch (cause) { customerError = errorMessage(cause); }
+    finally { savingCustomer = false; }
+  }
   async function printTicket(id:number) {
     if (busy) return;
     busy = true; error = '';
@@ -150,7 +177,7 @@
       <div class="pagination"><span class="muted">{t('common.results',{count:totalProducts})}</span><div class="button-group"><button class="icon-button" title={t('common.previous')} aria-label={t('common.previous')} disabled={loading || offset === 0} onclick={() => {offset -= limit; void search();}}><ChevronLeft size={18}/></button><button class="icon-button" title={t('common.next')} aria-label={t('common.next')} disabled={loading || offset+limit >= totalProducts} onclick={() => {offset += limit; void search();}}><ChevronRight size={18}/></button></div></div>
     </section>
     <section class="pos-receipt" aria-label={t('pos.cart')}>
-      <header class="receipt-header"><h2><ShoppingBasket size={20}/>{t('pos.cart')}</h2><button class="ghost customer" disabled={busy} onclick={() => { customerOpen = true; void findCustomers(true); }}><UserRound size={17}/>{customer?.name ?? t('pos.walkIn')}</button></header>
+      <header class="receipt-header"><h2><ShoppingBasket size={20}/>{t('pos.cart')}</h2><button class="ghost customer" disabled={busy} onclick={() => { customerOpen = true; creatingCustomer = false; void findCustomers(true); }}><UserRound size={17}/>{customer?.name ?? t('pos.walkIn')}</button></header>
       <div class="receipt-lines">
         {#each lines as line,index}<div class="receipt-line"><div><strong>{line.name}</strong><small>{line.sku}</small></div><button class="icon-button ghost" title={t('pos.remove')} aria-label={`${t('pos.remove')} ${line.name}`} onclick={() => lines = lines.filter((_,position) => position !== index)}><Trash2 size={16}/></button><QtyInput label={t('pos.quantity')} bind:value={line.qty} min={1} required/><MoneyInput label={t('pos.unitPrice')} bind:value={line.unitPrice} {decimals} min={0} readonly={!can('pos.price_override')} required/>{#if can('pos.discount')}<FixedInput label={t('pos.lineDiscount')} bind:value={line.discount} decimals={2} min={0} max={10000}/>{/if}<strong class="line-total">{fixed(totals.rows[index]?.ttc ?? 0,decimals)} {symbol}</strong></div>{/each}
         {#if !lines.length}<div class="empty-state"><ShoppingBasket size={32}/><p>{t('pos.empty')}</p></div>{/if}
@@ -168,11 +195,32 @@
 </div>
 
 {#if register.current}<PaymentDialog bind:open={paymentOpen} sessionId={register.current.id} total={totals.ttc} {lines} {discount} {priceLevelId} customerId={customer?.id ?? null} oncomplete={completed}/>{/if}
-<Dialog bind:open={customerOpen} title={t('pos.customer')}>
-  <form class="toolbar" onsubmit={event => {event.preventDefault(); void findCustomers(true);}}><input class="search" aria-label={t('common.search')} bind:value={customerQuery} oninput={() => void findCustomers(true)}/><button type="submit" aria-label={t('common.search')}><Search size={18}/></button></form>
-  <button class="ghost" onclick={() => reprice(levels.find(level => level.isDefault)?.id ?? priceLevelId,null)}>{t('pos.walkIn')}</button>
-  <div class="customer-list">{#each customers as selected}<button onclick={() => reprice(selected.priceLevelId ?? levels.find(level => level.isDefault)?.id ?? priceLevelId,selected)} disabled={busy}><UserRound size={17}/>{selected.name}</button>{/each}</div>
-  <div class="pagination"><button aria-label={t('common.previous')} disabled={customerOffset === 0} onclick={() => {customerOffset -= 20; void findCustomers();}}><ChevronLeft size={18}/></button><span>{t('common.results',{count:customerTotal})}</span><button aria-label={t('common.next')} disabled={customerOffset+20 >= customerTotal} onclick={() => {customerOffset += 20; void findCustomers();}}><ChevronRight size={18}/></button></div>
+<Dialog bind:open={customerOpen} title={t(creatingCustomer ? 'customers.new' : 'pos.customer')} busy={savingCustomer}>
+  {#if creatingCustomer}
+    <form class="quick-customer" onsubmit={createCustomer}>
+      {#if customerError}<p class="alert error" role="alert">{customerError}</p>{/if}
+      <fieldset disabled={savingCustomer}>
+        <div class="form-grid">
+          <label class="field full">{t('customers.name')}<input bind:value={draft.name} required maxlength={300} autocomplete="off"/></label>
+          <label class="field">{t('customers.phone')}<input type="tel" bind:value={draft.phone} maxlength={2000} autocomplete="off"/></label>
+          <label class="field">{t('customers.nif')}<input bind:value={draft.nif} maxlength={2000} autocomplete="off"/></label>
+          <label class="field full">{t('customers.address')}<input bind:value={draft.address} maxlength={2000} autocomplete="off"/></label>
+          <label class="field">{t('customers.email')}<input type="email" bind:value={draft.email} maxlength={2000} autocomplete="off"/></label>
+          <label class="field">{t('customers.priceLevel')}<select bind:value={draft.priceLevelId}><option value={null}>{t('products.defaultPrice')}</option>{#each levels as level}<option value={level.id}>{level.name}</option>{/each}</select></label>
+        </div>
+      </fieldset>
+      <p class="field-help">{t('pos.quickCustomerHint')}</p>
+      <div class="quick-actions"><button type="button" disabled={savingCustomer} onclick={() => creatingCustomer = false}>{t('common.back')}</button><button type="submit" disabled={savingCustomer || !draft.name.trim()}><Check size={17}/>{t(savingCustomer ? 'common.saving' : 'pos.createAndSelect')}</button></div>
+    </form>
+  {:else}
+    <form class="toolbar customer-search" onsubmit={event => {event.preventDefault(); void findCustomers(true);}}><input class="search" aria-label={t('common.search')} placeholder={t('customers.search')} bind:value={customerQuery} oninput={() => void findCustomers(true)}/><button type="submit" class="icon-button" aria-label={t('common.search')} title={t('common.search')}><Search size={18}/></button>{#if can('customers.edit')}<button type="button" class="primary" onclick={startCustomer}><UserPlus size={17}/>{t('customers.new')}</button>{/if}</form>
+    <div class="customer-list">
+      <button class="ghost" aria-pressed={!customer} onclick={() => reprice(levels.find(level => level.isDefault)?.id ?? priceLevelId,null)}><UserRound size={17}/>{t('pos.walkIn')}</button>
+      {#each customers as selected}<button aria-pressed={customer?.id === selected.id} onclick={() => reprice(selected.priceLevelId ?? levels.find(level => level.isDefault)?.id ?? priceLevelId,selected)} disabled={busy}><UserRound size={17}/>{selected.name}</button>{/each}
+      {#if !customers.length && customerQuery.trim() && can('customers.edit')}<button type="button" class="ghost create-from-search" onclick={startCustomer}><UserPlus size={17}/>{t('pos.createNamed',{name:customerQuery.trim()})}</button>{/if}
+    </div>
+    <div class="pagination"><button aria-label={t('common.previous')} disabled={customerOffset === 0} onclick={() => {customerOffset -= 20; void findCustomers();}}><ChevronLeft size={18}/></button><span>{t('common.results',{count:customerTotal})}</span><button aria-label={t('common.next')} disabled={customerOffset+20 >= customerTotal} onclick={() => {customerOffset += 20; void findCustomers();}}><ChevronRight size={18}/></button></div>
+  {/if}
 </Dialog>
 <Dialog bind:open={recentOpen} title={t('pos.recentTickets')} wide>
   <div class="table-wrap"><table><thead><tr><th>{t('common.number')}</th><th>{t('common.date')}</th><th>{t('pos.total')}</th><th>{t('common.actions')}</th></tr></thead><tbody>{#each tickets as ticket}<tr><td>{ticket.number}</td><td>{ticket.date}</td><td class="numeric">{fixed(ticket.totalTtc,decimals)}</td><td><div class="actions"><button class="icon-button" disabled={busy} title={t('pos.reprint')} aria-label={t('pos.reprint')} onclick={() => printTicket(ticket.id)}><Printer size={17}/></button>{#if can('pos.refund')}<button class="icon-button" title={t('pos.refund')} aria-label={t('pos.refund')} disabled={!register.current || ticket.status !== 'validated'} onclick={() => {refundTicket = ticket.id; recentOpen = false; refundOpen = true;}}><RotateCcw size={17}/></button>{/if}</div></td></tr>{/each}</tbody></table></div>
@@ -200,6 +248,13 @@
   .clear { width:100%; margin-top:.5rem; font-size:.85rem; }
   .customer-list { display:grid; gap:.4rem; margin-block:.5rem; }
   .customer-list button { justify-content:flex-start; }
+  .customer-list button[aria-pressed='true'] { border-color:var(--primary); background:var(--primary-soft); color:var(--primary); }
+  .create-from-search { color:var(--primary); border:1px dashed var(--primary); }
+  .customer-search { flex-wrap:nowrap; }
+  .quick-customer { display:grid; gap:1rem; }
+  .quick-customer fieldset { border:0; padding:0; }
+  .quick-customer .field-help { margin:0; }
+  .quick-actions { display:flex; justify-content:end; gap:.5rem; }
   .sale-complete { display:flex; justify-content:space-between; gap:1rem; align-items:center; padding:1rem; margin-block:1rem; border-inline-start:3px solid var(--success); background:var(--success-soft); }
   .sale-complete p { margin:.35rem 0 0; }
   .alert { margin-bottom:1rem; align-items:center; }
