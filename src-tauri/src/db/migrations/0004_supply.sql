@@ -1,0 +1,13 @@
+CREATE TABLE suppliers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', nif TEXT NOT NULL DEFAULT '', rc TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)));
+ALTER TABLE products ADD COLUMN supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL;
+CREATE TABLE purchases (id INTEGER PRIMARY KEY, number TEXT UNIQUE, supplier_id INTEGER NOT NULL REFERENCES suppliers(id), status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','ordered','received','cancelled')), date TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0 CHECK(total BETWEEN 0 AND 9007199254740991), note TEXT NOT NULL DEFAULT '', user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, ordered_at TEXT, received_at TEXT, cancelled_at TEXT);
+CREATE TABLE purchase_lines (id INTEGER PRIMARY KEY, purchase_id INTEGER NOT NULL REFERENCES purchases(id) ON DELETE CASCADE, product_id INTEGER NOT NULL REFERENCES products(id), name TEXT NOT NULL, unit TEXT NOT NULL, qty INTEGER NOT NULL CHECK(qty BETWEEN 1 AND 9007199254740991), unit_cost INTEGER NOT NULL CHECK(unit_cost BETWEEN 0 AND 9007199254740991), total INTEGER NOT NULL CHECK(total BETWEEN 0 AND 9007199254740991));
+CREATE TABLE supplier_payments (id INTEGER PRIMARY KEY, supplier_id INTEGER NOT NULL REFERENCES suppliers(id), purchase_id INTEGER NOT NULL REFERENCES purchases(id), amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 9007199254740991), method TEXT NOT NULL CHECK(method IN ('cash','card','transfer','cheque','other')), note TEXT NOT NULL DEFAULT '', session_id INTEGER REFERENCES register_sessions(id), user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL);
+ALTER TABLE stock_movements ADD COLUMN purchase_id INTEGER REFERENCES purchases(id);
+CREATE INDEX purchases_supplier ON purchases(supplier_id,status);
+CREATE INDEX purchases_date ON purchases(date,status);
+CREATE INDEX purchase_lines_purchase ON purchase_lines(purchase_id);
+CREATE INDEX supplier_payments_purchase ON supplier_payments(purchase_id);
+CREATE INDEX supplier_payments_supplier ON supplier_payments(supplier_id);
+CREATE INDEX products_supplier ON products(supplier_id);
+INSERT OR IGNORE INTO settings(key,value) VALUES ('numbering.purchase','BA');

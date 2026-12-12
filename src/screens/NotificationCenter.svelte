@@ -26,9 +26,12 @@
   }
   onMount(() => {
     const timer = setInterval(() => void refresh(), 5 * 60 * 1000);
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const changed = () => { clearTimeout(pending); pending = setTimeout(() => void refresh(), 400); };
+    window.addEventListener('stockeasy:changed', changed);
     const outside = (event: PointerEvent) => { if (open && !panel?.contains(event.target as Node) && !button?.contains(event.target as Node)) open = false; };
     document.addEventListener('pointerdown', outside);
-    return () => { clearInterval(timer); document.removeEventListener('pointerdown', outside); };
+    return () => { clearInterval(timer); clearTimeout(pending); window.removeEventListener('stockeasy:changed', changed); document.removeEventListener('pointerdown', outside); };
   });
   $effect(() => { void router.current; void refresh(); });
   function go(action: () => void) { open = false; action(); }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { date as formatDate, group } from '../lib/format';
   import { untrack } from 'svelte';
   import { X, Lock, RefreshCw } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -29,7 +30,7 @@
   const busy = $derived(loading || pending);
   const allowed = $derived(can('registers.operate') && !!target && (target.userId === session.user?.userId || can('registers.manage')));
   const blind = $derived(settingEnabled('registers.blindClose', true));
-  function money(value: number) { return `${fixed(value, Number(setting('currency.decimals', '2')))} ${setting('currency.symbol')}`; }
+  function money(value: number) { return `${group(fixed(value, Number(setting('currency.decimals', '2'))))} ${setting('currency.symbol')}`; }
 
   async function initialize() {
     const request = ++revision;
@@ -88,7 +89,7 @@
         <p class="alert success" role="status">{t('registers.closed')} · {t('registers.session')} {target?.id}</p>
         <dl><dt>{t('registers.expectedCash')}</dt><dd>{money(result.expected)}</dd><dt>{t('registers.countedCash')}</dt><dd>{money(result.counted)}</dd><dt>{t('registers.difference')}</dt><dd>{money(result.difference)}</dd></dl>
       {:else if target}
-        <p>{t('registers.session')} {target.id} · {t('registers.openedAt')}: {target.openedAt}</p>
+        <p>{t('registers.session')} {target.id} · {t('registers.openedAt')}: {formatDate(target.openedAt)}</p>
         {#if blind}<p class="alert" role="status">{t('registers.blindClose')}</p>{:else if expected !== null}<p>{t('registers.expectedCash')}: <strong>{money(expected)}</strong></p>{/if}
         <div class="form-grid">
           <label class="field full">{t('registers.countedCash')} ({setting('currency.symbol')})<MoneyInput bind:value={countedCash} aria-label={t('registers.countedCash')} decimals={Number(setting('currency.decimals', '2'))} min={0} required disabled={busy || !allowed} /></label>

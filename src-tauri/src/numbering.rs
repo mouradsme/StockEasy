@@ -4,6 +4,11 @@ use rusqlite::{params, Connection};
 
 pub fn next(connection: &Connection, kind: &str, date: &str) -> Result<String> {
     common::kind(kind)?;
+    sequence(connection, kind, date)
+}
+
+/// Next number for a sequence whose prefix is stored as `numbering.<kind>`.
+pub fn sequence(connection: &Connection, kind: &str, date: &str) -> Result<String> {
     let year = common::date(date)?.year();
     let prefix: String = connection.query_row("SELECT value FROM settings WHERE key=?", [format!("numbering.{kind}")], |row| row.get(0))?;
     common::text(&prefix, 24)?;

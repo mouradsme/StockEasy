@@ -6,11 +6,13 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import { initLanguage } from './lib/i18n.svelte';
 import { initTheme } from './lib/themes.svelte';
+import { initTextSize } from './lib/textSize.svelte';
 import { initRegister } from './lib/register.svelte';
 import { initRouter } from './lib/router.svelte';
 
 initLanguage();
 initTheme();
+initTextSize();
 initRegister();
 const disposeRouter = initRouter();
 const target = document.getElementById('app');

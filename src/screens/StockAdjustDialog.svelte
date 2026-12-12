@@ -10,6 +10,7 @@
   import { t } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { fixed } from '../lib/money';
+  import { quantity } from '../lib/format';
   import QtyInput from '../lib/ui/QtyInput.svelte';
 
   let { open = $bindable(false), productId, product, ondone }: { open?: boolean; productId?: number; product?: StockProduct; ondone?: () => void } = $props();
@@ -81,9 +82,9 @@
       {#if loading}<p role="status">{t('common.loading')}</p>{/if}
       {#if error}<p class="alert error" role="alert">{error}</p>{/if}
       {#if target}<p><strong>{target.name}</strong> · {target.sku}</p>{/if}
-      {#if result}<p class="alert success" role="status">{t('common.success')}</p><dl><dt>{t('stock.countedQty')}</dt><dd>{fixed(countedQty, 3)} {target?.unit}</dd><dt>{t('stock.delta')}</dt><dd>{fixed(result.delta, 3)} {target?.unit}</dd></dl>
+      {#if result}<p class="alert success" role="status">{t('common.success')}</p><dl><dt>{t('stock.countedQty')}</dt><dd>{quantity(countedQty)} {target?.unit}</dd><dt>{t('stock.delta')}</dt><dd>{quantity(result.delta)} {target?.unit}</dd></dl>
       {:else if target}
-        <p>{t('stock.quantity')}: <strong>{fixed(target.stockQty, 3)} {target.unit}</strong></p>
+        <p>{t('stock.quantity')}: <strong>{quantity(target.stockQty)} {target.unit}</strong></p>
         <div class="form-grid"><label class="field full">{t('stock.countedQty')} ({target.unit})<QtyInput bind:value={countedQty} aria-label={t('stock.countedQty')} min={0} required disabled={busy || !can('stock.adjust')} /></label><label class="field full">{t('stock.reason')}<textarea bind:value={reason} maxlength={2000} required disabled={busy || !can('stock.adjust')}></textarea></label><label class="checkbox full"><input type="checkbox" bind:checked={confirmed} required disabled={busy || !can('stock.adjust')} />{t('stock.confirmAdjust')}</label></div>
       {/if}
     </div>

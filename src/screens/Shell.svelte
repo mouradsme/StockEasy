@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Store, ShoppingBasket, Wallet, Package, Boxes, Files, UsersRound, ChartNoAxesCombined, ShieldCheck, Settings2, Printer, SlidersHorizontal, LogOut, Activity, RefreshCw, PanelLeftClose, PanelLeftOpen, LayoutDashboard } from 'lucide-svelte';
+  import { Store, ShoppingBasket, Wallet, Package, Boxes, Files, UsersRound, ChartNoAxesCombined, ShieldCheck, Settings2, Printer, SlidersHorizontal, LogOut, Activity, RefreshCw, PanelLeftClose, PanelLeftOpen, LayoutDashboard, Truck } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte';
   import { can, session, logout } from '../lib/session.svelte';
   import { router, navigate, confirmNavigation, type Route } from '../lib/router.svelte';
@@ -22,6 +22,8 @@
   import Dashboard from './Dashboard.svelte';
   import CustomerDetail from './CustomerDetail.svelte';
   import NotificationCenter from './NotificationCenter.svelte';
+  import Supply from './Supply.svelte';
+  import SupplierDetail from './SupplierDetail.svelte';
   let loading = $state(true);
   let error = $state('');
   let cartDirty = $state(false);
@@ -38,7 +40,8 @@
       { route:'registers', icon:Wallet, allowed:can('registers.operate') || can('registers.manage') } ] },
     { heading:'catalog', items:[
       { route:'products', icon:Package, allowed:can('products.view') },
-      { route:'stock', icon:Boxes, allowed:can('stock.view') } ] },
+      { route:'stock', icon:Boxes, allowed:can('stock.view') },
+      { route:'supply', icon:Truck, allowed:can('supply.view') } ] },
     { heading:'management', items:[
       { route:'documents', icon:Files, allowed:can('documents.view') || can('documents.create') || can('stock.receive') },
       { route:'customers', icon:UsersRound, allowed:can('customers.edit') || can('documents.view') || can('customers.debts') },
@@ -52,8 +55,9 @@
   const menu = $derived(groups.flatMap(group => group.items));
   const initials = $derived((session.user?.displayName || session.user?.username || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toLocaleUpperCase()).join(''));
   const customerPage = $derived(router.current === 'customer' && (can('documents.view') || can('customers.debts')));
-  const page = $derived(customerPage ? 'customer' : menu.some(item => item.route === router.current) ? router.current : menu[0]?.route ?? 'preferences');
-  const navPage = $derived(page === 'customer' ? 'customers' : page);
+  const supplierPage = $derived(router.current === 'supplier' && can('supply.view'));
+  const page = $derived(customerPage ? 'customer' : supplierPage ? 'supplier' : menu.some(item => item.route === router.current) ? router.current : menu[0]?.route ?? 'preferences');
+  const navPage = $derived(page === 'customer' ? 'customers' : page === 'supplier' ? 'supply' : page);
   async function initialize() {
     loading = true; error = '';
     try { await Promise.all([loadSettings(), refreshRegister()]); }
@@ -92,6 +96,8 @@
       {#if can('pos.sell')}<div hidden={page !== 'pos'}><Pos ondirty={value => cartDirty = value}/></div>{/if}
       {#if page === 'dashboard'}<Dashboard/>
       {:else if page === 'customer'}{#key router.params.id}<CustomerDetail/>{/key}
+      {:else if page === 'supplier'}{#key router.params.id}<SupplierDetail/>{/key}
+      {:else if page === 'supply'}<Supply/>
       {:else if page === 'registers'}<Registers/>
       {:else if page === 'products'}<Products/>
       {:else if page === 'stock'}<Stock/>

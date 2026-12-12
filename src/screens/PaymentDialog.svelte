@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { group } from '../lib/format';
   import { Plus, Trash2, Check, CalendarClock } from 'lucide-svelte';
   import { can } from '../lib/session.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
@@ -48,7 +49,7 @@
 
 <Dialog bind:open title={t('pos.payment')} {busy}>
   <form onsubmit={submit}>
-    <div class="receipt-total"><span>{t('pos.total')}</span><span>{fixed(total,decimals)} {setting('currency.symbol','DA')}</span></div>
+    <div class="receipt-total"><span>{t('pos.total')}</span><span>{group(fixed(total,decimals))} {setting('currency.symbol','DA')}</span></div>
     {#if canTerm}
       <div class="segmented term" role="radiogroup" aria-label={t('pos.paymentMode')}>
         <button type="button" role="radio" aria-checked={!onAccount} disabled={busy} onclick={() => toggleTerm(false)}>{t('pos.payNow')}</button>
@@ -64,11 +65,11 @@
       <div class="payment-row">
         <label class="field">{t('pos.payment')}<select bind:value={payment.method} disabled={busy}>{#each ['cash','card','transfer','cheque','other'] as method}<option value={method}>{t(`pos.${method}`)}</option>{/each}</select></label>
         <MoneyInput label={t(onAccount ? 'pos.downPayment' : 'pos.received')} bind:value={payment.amount} {decimals} min={0} required disabled={busy}/>
-        <button type="button" class="icon-button ghost" disabled={busy || (payments.length === 1 && !onAccount)} title={t('common.delete')} aria-label={t('common.delete')} onclick={() => payments = payments.filter((_,position) => position !== index)}><Trash2 size={17}/></button>
+        <button type="button" class="row-action danger-action ghost" disabled={busy || (payments.length === 1 && !onAccount)} title={t('common.delete')} aria-label={t('common.delete')} onclick={() => payments = payments.filter((_,position) => position !== index)}><Trash2 size={17}/>{t('common.delete')}</button>
       </div>
     {/each}
     <button type="button" class="ghost" disabled={busy || payments.length >= 20} onclick={() => payments = [...payments,{method:'card',amount:Math.max(0,total-amounts.tendered)}]}><Plus size={17}/>{t('pos.addPayment')}</button>
-    <dl class="payment-summary"><dt>{t(onAccount ? 'pos.leftOnAccount' : 'pos.remaining')}</dt><dd class:owed={onAccount && owed > 0}>{fixed(owed,decimals)}</dd><dt>{t('pos.change')}</dt><dd>{fixed(Math.max(0,amounts.tendered-total),decimals)}</dd></dl>
+    <dl class="payment-summary"><dt>{t(onAccount ? 'pos.leftOnAccount' : 'pos.remaining')}</dt><dd class:owed={onAccount && owed > 0}>{group(fixed(owed,decimals))}</dd><dt>{t('pos.change')}</dt><dd>{group(fixed(Math.max(0,amounts.tendered-total),decimals))}</dd></dl>
     {#if amounts.invalid}<p class="alert error" role="alert">{t('errors.invalidAmount')}</p>{/if}
     {#if error}<p class="alert error" role="alert">{error}</p>{/if}
     <button type="submit" class="primary checkout" disabled={busy || !ready}><Check size={18}/>{t(busy ? 'common.saving' : onAccount ? 'pos.completeOnAccount' : 'pos.complete')}</button>

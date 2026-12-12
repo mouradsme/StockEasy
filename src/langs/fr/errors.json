@@ -37,7 +37,7 @@
   "emptyDocument": "Ajoutez au moins une ligne.",
   "emptyCart": "Le panier est vide.",
   "paymentInsufficient": "Le paiement est insuffisant.",
-  "overpayment": "Le paiement dépasse le montant restant.",
+  "overpayment": "Ce montant est supérieur à ce qui est dû.",
   "refundExceeded": "La quantité à rembourser dépasse la quantité disponible.",
   "reasonRequired": "Indiquez un motif.",
   "inUse": "Cet élément est utilisé et ne peut pas être supprimé.",
@@ -94,5 +94,8 @@
   "debtOverpaid": "Le montant dépasse le reste à régler",
   "defaultRegister": "La caisse par défaut ne peut pas être supprimée ni désactivée",
   "registerInUse": "Cette caisse a un historique : désactivez-la plutôt",
-  "onAccountCustomer": "Une vente à terme nécessite un client"
+  "onAccountCustomer": "Une vente à terme nécessite un client",
+  "inactiveSupplier": "Ce fournisseur est marqué comme ancien. Réactivez-le d'abord.",
+  "purchaseNotReceived": "La marchandise de ce bon n'a pas encore été reçue.",
+  "purchaseHasPayments": "Ce bon a déjà des paiements ; il ne peut pas être annulé."
 }

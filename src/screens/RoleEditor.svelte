@@ -2,7 +2,7 @@
   export interface Role { id: number; name: string; isAdmin: boolean; permissions: string[] }
   export const permissionNames = [
     'pos.sell', 'pos.on_account', 'pos.discount', 'pos.price_override', 'pos.refund', 'products.view', 'products.edit', 'products.delete',
-    'prices.edit', 'customers.edit', 'customers.debts', 'dashboard.view', 'stock.view', 'stock.adjust', 'stock.receive', 'documents.view', 'documents.create',
+    'prices.edit', 'customers.edit', 'customers.debts', 'dashboard.view', 'stock.view', 'stock.adjust', 'stock.receive', 'supply.view', 'supply.edit', 'supply.pay', 'documents.view', 'documents.create',
     'documents.validate', 'documents.cancel', 'journal.view', 'journal.activity', 'registers.operate', 'registers.manage',
     'templates.edit', 'users.manage', 'settings.edit'
   ];

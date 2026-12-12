@@ -37,7 +37,7 @@
   "emptyDocument": "أضف سطرًا واحدًا على الأقل.",
   "emptyCart": "السلة فارغة.",
   "paymentInsufficient": "الدفع غير كاف.",
-  "overpayment": "الدفع يتجاوز المبلغ المتبقي.",
+  "overpayment": "هذا المبلغ أكبر من المستحق.",
   "refundExceeded": "كمية الإرجاع تتجاوز الكمية المتاحة.",
   "reasonRequired": "أدخل السبب.",
   "inUse": "هذا العنصر مستخدم ولا يمكن حذفه.",
@@ -94,5 +94,8 @@
   "debtOverpaid": "المبلغ يتجاوز المتبقي",
   "defaultRegister": "لا يمكن حذف الصندوق الافتراضي أو تعطيله",
   "registerInUse": "لهذا الصندوق سجل: عطّله بدلا من ذلك",
-  "onAccountCustomer": "البيع بالأجل يتطلب زبونا"
+  "onAccountCustomer": "البيع بالأجل يتطلب زبونا",
+  "inactiveSupplier": "هذا المورد مُعلَّم كقديم. أعد تفعيله أولًا.",
+  "purchaseNotReceived": "لم تُستلم بضاعة هذا الوصل بعد.",
+  "purchaseHasPayments": "هذا الوصل يحتوي على دفعات؛ لا يمكن إلغاؤه."
 }

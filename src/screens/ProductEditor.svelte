@@ -1,7 +1,7 @@
 <script module lang="ts">
   export interface Product {
     id: number; sku: string; name: string; unit: string; taxRate: number; cost: number;
-    stockQty: number; minStock: number; active: boolean; categoryId: number | null;
+    stockQty: number; minStock: number; active: boolean; categoryId: number | null; supplierId?: number | null;
     prices: { priceLevelId: number; price: number }[]; barcodes: string[];
   }
   export interface PriceLevel { id: number; name: string; position: number; isDefault: boolean }
@@ -22,7 +22,8 @@
   let { id = router.params.id ? Number(router.params.id) : null, onsaved = () => navigate('products'), embedded = false, onclose = () => navigate('products') }:
     { id?: number | null; embedded?: boolean; onsaved?: () => void; onclose?: () => void } = $props();
   const editorId = $props.id();
-  let product = $state<Omit<Product, 'id' | 'stockQty'>>({ sku: '', name: '', unit: '', taxRate: 0, cost: 0, minStock: 0, active: true, categoryId: null, prices: [], barcodes: [] });
+  let product = $state<Omit<Product, 'id' | 'stockQty'>>({ sku: '', name: '', unit: '', taxRate: 0, cost: 0, minStock: 0, active: true, categoryId: null, supplierId: null, prices: [], barcodes: [] });
+  let suppliers = $state<{ id: number; name: string }[]>([]);
   let levels = $state<PriceLevel[]>([]);
   let categories = $state<Category[]>([]);
   let initialStock = $state(0);
@@ -37,14 +38,15 @@
   async function load() {
     loading = true; error = '';
     try {
-      const [nextCategories, nextLevels, existing, settings] = await Promise.all([
+      const [nextCategories, nextLevels, existing, settings, supplierList] = await Promise.all([
         execute<Category[]>('list_categories'), execute<PriceLevel[]>('list_price_levels'),
         id === null ? Promise.resolve(null) : execute<Product>('get_product', { id }),
-        execute<Record<string, string>>('get_settings')
+        execute<Record<string, string>>('get_settings'),
+        execute<{ rows: { id: number; name: string }[] }>('list_suppliers', { limit: 500, offset: 0, includeInactive: true }).catch(() => ({ rows: [] }))
       ]);
       if (!alive) return;
       decimals = Number(settings['currency.decimals'] ?? '2');
-      categories = nextCategories; levels = nextLevels;
+      categories = nextCategories; levels = nextLevels; suppliers = supplierList.rows;
       if (existing) product = existing;
       else if (can('prices.edit')) product.prices = levels.map(level => ({ priceLevelId: level.id, price: 0 }));
       ready = true;
@@ -77,6 +79,7 @@
           <label class="field">{t('products.unit')}<input bind:value={product.unit} required maxlength={32} list={`${editorId}-units`} /></label>
           <datalist id={`${editorId}-units`}><option value={t('products.unitPiece')}></option><option value={t('products.unitKg')}></option><option value={t('products.unitLitre')}></option></datalist>
           <label class="field">{t('products.category')}<select bind:value={product.categoryId}><option value={null}>{t('common.none')}</option>{#each categories as category}<option value={category.id}>{category.name}</option>{/each}</select></label>
+          {#if suppliers.length}<label class="field">{t('products.supplier')}<select bind:value={product.supplierId}><option value={null}>{t('common.none')}</option>{#each suppliers as supplier}<option value={supplier.id}>{supplier.name}</option>{/each}</select></label>{/if}
           <label class="field" for={`${editorId}-cost`}>{t('products.cost')}<MoneyInput id={`${editorId}-cost`} bind:value={product.cost} {decimals} min={0} required /></label>
           <label class="field" for={`${editorId}-tax`}>{t('products.tax')}<MoneyInput id={`${editorId}-tax`} bind:value={product.taxRate} min={0} max={10000} required /></label>
           <label class="field" for={`${editorId}-minimum`}>{t('products.minStock')}<QtyInput id={`${editorId}-minimum`} bind:value={product.minStock} min={0} required /></label>
@@ -94,7 +97,7 @@
       </fieldset>
       <fieldset disabled={pending || !can('products.edit')}>
         <legend>{t('products.barcodes')}</legend>
-        {#each product.barcodes as _, index}<div class="toolbar"><input aria-label={t('products.barcode')} bind:value={product.barcodes[index]} required maxlength={200} />{#if can('products.edit')}<button type="button" class="icon-button danger" title={t('common.delete')} aria-label={t('common.delete')} onclick={() => product.barcodes = product.barcodes.filter((_, position) => position !== index)}><Trash2 size={16} /></button>{/if}</div>{/each}
+        {#each product.barcodes as _, index}<div class="toolbar"><input aria-label={t('products.barcode')} bind:value={product.barcodes[index]} required maxlength={200} />{#if can('products.edit')}<button type="button" class="row-action danger-action danger" title={t('common.delete')} aria-label={t('common.delete')} onclick={() => product.barcodes = product.barcodes.filter((_, position) => position !== index)}><Trash2 size={16} />{t('common.delete')}</button>{/if}</div>{/each}
         {#if can('products.edit')}<button type="button" disabled={product.barcodes.length >= 100} onclick={() => product.barcodes = [...product.barcodes, '']}><Plus size={16} />{t('products.addBarcode')}</button>{/if}
       </fieldset>
       <footer class="dialog-footer"><button type="button" disabled={pending} onclick={onclose}>{t('common.cancel')}</button>{#if can('products.edit')}<button type="submit" disabled={pending || saved}><Save size={16} />{t(pending ? 'common.saving' : 'common.save')}</button>{/if}</footer>

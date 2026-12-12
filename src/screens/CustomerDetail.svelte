@@ -5,7 +5,7 @@
   import { t } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { navigate, router } from '../lib/router.svelte';
-  import { money, quantity, compactMoney, moneyUnit as unitOf } from '../lib/format';
+  import { compactMoney, date as formatDate, money, moneyUnit as unitOf, quantity } from '../lib/format';
   import BarChart from '../lib/ui/BarChart.svelte';
   import CustomerEditor, { type Customer } from './CustomerEditor.svelte';
   import DebtDialog, { type DebtDraft } from './customer/DebtDialog.svelte';
@@ -121,12 +121,12 @@
       <div class="panel-head"><h2><BellRing size={17} />{t('customers.openBalances')}</h2><span class="field-help">{t('customers.reminderRule', { days: detail.reminderDays })}</span></div>
       <div class="table-wrap"><table><thead><tr><th>{t('common.description')}</th><th>{t('common.date')}</th><th>{t('customers.age')}</th><th class="numeric">{t('customers.theyOwe')}</th><th class="numeric">{t('customers.weOwe')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
         {#each detail.openItems as item (`${item.type}-${item.id}`)}{@const debt = item.type === 'debt' ? detail.debts.find(entry => entry.id === item.id) : undefined}<tr>
-          <td>{itemLabel(item)}</td><td>{item.date}</td>
+          <td>{itemLabel(item)}</td><td>{formatDate(item.date)}</td>
           <td><span class="age" class:overdue={item.overdue}>{#if item.dueDate}{t('customers.dueOn', { date: item.dueDate })}{:else}{t('customers.days', { count: item.days })}{/if}</span></td>
           <td class="numeric">{item.balance > 0 ? money(item.balance) : ''}</td><td class="numeric">{item.balance < 0 ? money(-item.balance) : ''}</td>
           <td><div class="actions">
             {#if item.type === 'document' && item.balance > 0 && (can('documents.create') || can('customers.debts') || can('pos.on_account'))}<button type="button" onclick={() => collect(item)}><HandCoins size={16} />{t('customers.collect')}</button>{/if}
-            {#if item.type === 'document'}<button type="button" class="icon-button" title={t('common.open')} aria-label={`${t('common.open')} ${itemLabel(item)}`} onclick={() => openDocument(item.id, item.kind)}><ExternalLink size={16} /></button>
+            {#if item.type === 'document'}<button type="button" class="row-action" title={t('common.open')} aria-label={`${t('common.open')} ${itemLabel(item)}`} onclick={() => openDocument(item.id, item.kind)}><ExternalLink size={16} />{t('common.open')}</button>
             {:else if debt && can('customers.debts')}<button type="button" onclick={() => settle(debt)}><HandCoins size={16} />{t(debt.direction === 'weOwe' ? 'customers.settlePay' : 'customers.settleCollect')}</button>{/if}
           </div></td>
         </tr>{:else}<tr><td colspan="6" class="empty-state">{t('customers.allSettled')}</td></tr>{/each}
@@ -137,15 +137,15 @@
       <section class="card panel"><div class="panel-head"><h2>{t('customers.debts')}</h2></div>
         <div class="table-wrap"><table><thead><tr><th>{t('common.date')}</th><th>{t('common.description')}</th><th class="numeric">{t('common.amount')}</th><th class="numeric">{t('customers.settled')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
           {#each detail.debts as debt (debt.id)}<tr>
-            <td class="nowrap">{debt.date}</td><td><span class="badge" class:warning={debt.direction === 'weOwe'}>{t(debt.direction === 'weOwe' ? 'customers.weOweThem' : 'customers.theyOweUs')}</span> {debt.reason}</td>
+            <td class="nowrap">{formatDate(debt.date)}</td><td><span class="badge" class:warning={debt.direction === 'weOwe'}>{t(debt.direction === 'weOwe' ? 'customers.weOweThem' : 'customers.theyOweUs')}</span> {debt.reason}</td>
             <td class="numeric">{money(debt.amount)}</td><td class="numeric">{money(debt.settled)}</td>
-            <td><div class="actions">{#if can('customers.debts')}<button type="button" class="icon-button" title={t('common.edit')} aria-label={t('common.edit')} onclick={() => editDebt(debt)}><Pencil size={16} /></button>{#if debt.settled === 0}<button type="button" class="icon-button danger" title={t('common.delete')} aria-label={t('common.delete')} onclick={() => void removeDebt(debt)}><Trash2 size={16} /></button>{/if}{/if}</div></td>
+            <td><div class="actions">{#if can('customers.debts')}<button type="button" class="row-action" title={t('common.edit')} aria-label={t('common.edit')} onclick={() => editDebt(debt)}><Pencil size={16} />{t('common.edit')}</button>{#if debt.settled === 0}<button type="button" class="row-action danger-action danger" title={t('common.delete')} aria-label={t('common.delete')} onclick={() => void removeDebt(debt)}><Trash2 size={16} />{t('common.delete')}</button>{/if}{/if}</div></td>
           </tr>{:else}<tr><td colspan="5" class="empty-state">{t('customers.noDebts')}</td></tr>{/each}
         </tbody></table></div>
       </section>
       <section class="card panel"><div class="panel-head"><h2>{t('customers.recentDocuments')}</h2></div>
         <div class="table-wrap"><table><thead><tr><th>{t('common.number')}</th><th>{t('common.date')}</th><th>{t('common.status')}</th><th class="numeric">{t('print.totalTtc')}</th></tr></thead><tbody>
-          {#each detail.documents as document (document.id)}<tr><td>{#if can('documents.view')}<button type="button" class="link-button" onclick={() => openDocument(document.id, document.kind)}>{t(`documents.${document.kind}`)} {document.number ?? ''}</button>{:else}{t(`documents.${document.kind}`)} {document.number ?? ''}{/if}</td><td>{document.date}</td><td><span class="status {document.status}">{t(`documents.${document.status}`)}</span></td><td class="numeric">{money(document.totalTtc)}</td></tr>{:else}<tr><td colspan="4" class="empty-state">{t('common.empty')}</td></tr>{/each}
+          {#each detail.documents as document (document.id)}<tr><td>{#if can('documents.view')}<button type="button" class="link-button" onclick={() => openDocument(document.id, document.kind)}>{t(`documents.${document.kind}`)} {document.number ?? ''}</button>{:else}{t(`documents.${document.kind}`)} {document.number ?? ''}{/if}</td><td>{formatDate(document.date)}</td><td><span class="status {document.status}">{t(`documents.${document.status}`)}</span></td><td class="numeric">{money(document.totalTtc)}</td></tr>{:else}<tr><td colspan="4" class="empty-state">{t('common.empty')}</td></tr>{/each}
         </tbody></table></div>
       </section>
     </div>

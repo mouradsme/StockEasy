@@ -4,4 +4,4 @@
   let { value = $bindable(1000), ...props }: Omit<FixedInputProps, 'decimals'> = $props();
 </script>
 
-<FixedInput {...props} bind:value decimals={3} />
+<FixedInput {...props} bind:value decimals={3} trim />

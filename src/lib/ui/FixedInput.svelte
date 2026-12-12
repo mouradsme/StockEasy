@@ -3,7 +3,9 @@
   import { t } from '../i18n.svelte';
   import { parseInput, type FixedInputProps } from './fixed';
 
-  let { value = $bindable(0), decimals = 2, min = 0, max, label, id, required = true, onchange, ...attributes }: FixedInputProps = $props();
+  let { value = $bindable(0), decimals = 2, trim = false, min = 0, max, label, id, required = true, onchange, ...attributes }: FixedInputProps = $props();
+  /** Quantities read better without trailing zeros: 12 instead of 12.000, 1.5 instead of 1.500. */
+  const show = (amount: number) => { const text = fixed(amount, decimals); return trim && text.includes('.') ? text.replace(/\.?0+$/, '') : text; };
   const generatedId = $props.id();
   const inputId = $derived(id ?? generatedId);
   let text = $state('');
@@ -21,7 +23,7 @@
     if (value !== lastValue || decimals !== lastDecimals) {
       lastValue = value;
       lastDecimals = decimals;
-      text = fixed(value, decimals);
+      text = show(value);
     }
   });
   $effect(() => { input?.setCustomValidity(invalid ? t(messageKey) : ''); });
@@ -39,7 +41,7 @@
 
   function blurred() {
     touched = true;
-    if (!invalid) text = fixed(value, decimals);
+    if (!invalid) text = show(value);
   }
 </script>
 

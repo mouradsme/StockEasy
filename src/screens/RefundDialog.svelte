@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { date as formatDate, group, quantity } from '../lib/format';
   import { printDocument } from '../lib/printing';
   import { untrack } from 'svelte';
   import { X, RotateCcw, Printer, RefreshCw } from 'lucide-svelte';
@@ -16,7 +17,7 @@
     open?: boolean; sessionId: number; ticketId: number; onrefunded?: () => void;
   } = $props();
   type Ticket = PrintDocument & { id: number; lines: (PrintLine & { id: number })[] };
-  function fixed(value: number, decimals = Number(setting('currency.decimals', '2'))) { return formatFixed(value, decimals); }
+  function fixed(value: number, decimals = Number(setting('currency.decimals', '2'))) { return decimals === 3 ? quantity(value) : group(formatFixed(value, decimals)); }
   interface Selection { lineId: number; selected: boolean; qty: number }
   let element: HTMLDialogElement;
   const componentId = $props.id();
@@ -114,13 +115,13 @@
         <p class="alert success" role="status">{t('common.success')} · {t('documents.credit')} {result.number} · {t('common.reference')}: {result.id}</p>
         {#if printError}<p class="alert error" role="alert">{t('common.print')}: {printError}</p>{/if}
       {:else if ticket}
-        <p>{t('pos.ticket')} {ticket.number} · {ticket.date} · {t('documents.totalTtc')}: {fixed(ticket.totalTtc)}</p>
+        <p>{t('pos.ticket')} {ticket.number} · {formatDate(ticket.date)} · {t('documents.totalTtc')}: {group(fixed(ticket.totalTtc))}</p>
         <label class="checkbox"><input type="checkbox" checked={allSelected} disabled={busy} onchange={(event) => { const checked = event.currentTarget.checked; selections = selections.map(line => ({ ...line, selected: checked })); }} />{t('common.all')}</label>
         <div class="table-wrap"><table>
           <thead><tr><th>{t('common.select')}</th><th>{t('documents.label')}</th><th class="numeric">{t('documents.qty')}</th><th>{t('pos.refundQuantity')}</th></tr></thead>
           <tbody>{#each selections as selection, index (selection.lineId)}
             {@const line = ticket.lines[index]}
-            <tr><td><input type="checkbox" bind:checked={selection.selected} disabled={busy} aria-label={`${t('common.select')} ${line.name}`} /></td><td>{line.name}<br /><small>{line.sku}</small></td><td class="numeric">{fixed(line.qty, 3)} {line.unit}</td><td><QtyInput bind:value={selection.qty} min={1} max={line.qty} disabled={busy || !selection.selected} aria-label={`${t('pos.refundQuantity')} ${line.name}`} /></td></tr>
+            <tr><td><input type="checkbox" bind:checked={selection.selected} disabled={busy} aria-label={`${t('common.select')} ${line.name}`} /></td><td>{line.name}<br /><small>{line.sku}</small></td><td class="numeric">{quantity(line.qty)} {line.unit}</td><td><QtyInput bind:value={selection.qty} min={1} max={line.qty} disabled={busy || !selection.selected} aria-label={`${t('pos.refundQuantity')} ${line.name}`} /></td></tr>
           {/each}</tbody>
         </table></div>
         <p>{t('common.selected', { count: selected.length })}</p>

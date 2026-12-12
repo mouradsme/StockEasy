@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { date as formatDate, group } from '../lib/format';
   import { printRegisterReport } from '../lib/printing';
   import { untrack } from 'svelte';
   import { Printer, RefreshCw } from 'lucide-svelte';
@@ -20,7 +21,7 @@
   let revision = 0;
   const allowed = $derived(can('registers.manage') || can('registers.operate'));
   const visible = $derived(allowed && !!report && (Boolean(report.session.closedAt) || (settings.loaded && !settingEnabled('registers.blindClose', true))));
-  function money(value: number) { return `${fixed(value, Number(setting('currency.decimals', '2')))} ${setting('currency.symbol')}`; }
+  function money(value: number) { return `${group(fixed(value, Number(setting('currency.decimals', '2'))))} ${setting('currency.symbol')}`; }
 
   async function fetchReport(id: number): Promise<Report> {
     if (!can('registers.manage') && !can('registers.operate')) throw new Error('errors.denied');
@@ -71,8 +72,8 @@
     <div class="form-grid section">
       <div>{t('print.register')}: <strong>{report.session.registerId}</strong> · <span class="badge" class:success={!!report.session.closedAt}>{t(report.session.closedAt ? 'registers.closed' : 'registers.opened')}</span></div>
       <div>{t('registers.openingFloat')}: <strong>{money(report.session.openingFloat)}</strong></div>
-      <div>{t('registers.openedAt')}: {report.session.openedAt}<br />{t('registers.openedBy')}: {report.session.userId}</div>
-      {#if report.session.closedAt}<div>{t('registers.closedAt')}: {report.session.closedAt}<br />{t('registers.closedBy')}: {report.session.closedBy ?? t('common.none')}</div>{/if}
+      <div>{t('registers.openedAt')}: {formatDate(report.session.openedAt)}<br />{t('registers.openedBy')}: {report.session.userId}</div>
+      {#if report.session.closedAt}<div>{t('registers.closedAt')}: {formatDate(report.session.closedAt)}<br />{t('registers.closedBy')}: {report.session.closedBy ?? t('common.none')}</div>{/if}
     </div>
     <div class="summary-strip">
       <div class="summary-item">{t('registers.expectedCash')}<strong>{money(report.expected)}</strong></div>
@@ -85,7 +86,7 @@
       <tr><th scope="row" colspan="2">{t('registers.netSales')}</th><td class="numeric">{money(totals.totalHt)}</td><td class="numeric">{money(totals.totalTax)}</td><td class="numeric">{money(totals.totalTtc)}</td></tr>
     </tbody></table></div>
     <section class="section"><h3>{t('registers.payments')}</h3><div class="table-wrap"><table><thead><tr><th>{t('common.description')}</th><th class="numeric">{t('common.amount')}</th></tr></thead><tbody>{#each report.payments as payment (payment.method)}<tr><td>{t(`print.${['cash', 'card', 'transfer', 'cheque', 'other'].includes(payment.method) ? payment.method : 'other'}`)}</td><td class="numeric">{money(payment.amount)}</td></tr>{:else}<tr><td colspan="2" class="empty-state">{t('common.empty')}</td></tr>{/each}</tbody></table></div></section>
-    <section class="section"><h3>{t('registers.cashMovements')}</h3><div class="table-wrap"><table><thead><tr><th>{t('common.date')}</th><th>{t('registers.cashMove')}</th><th class="numeric">{t('registers.amount')}</th><th>{t('registers.reason')}</th><th>{t('common.user')}</th></tr></thead><tbody>{#each report.cashMovements as movement (movement.id)}<tr><td>{movement.createdAt}</td><td>{t(movement.kind === 'in' ? 'registers.cashIn' : 'registers.cashOut')}</td><td class="numeric">{money(movement.amount)}</td><td class="reason">{movement.reason}</td><td>{movement.userId}</td></tr>{:else}<tr><td colspan="5" class="empty-state">{t('common.empty')}</td></tr>{/each}</tbody></table></div></section>
+    <section class="section"><h3>{t('registers.cashMovements')}</h3><div class="table-wrap"><table><thead><tr><th>{t('common.date')}</th><th>{t('registers.cashMove')}</th><th class="numeric">{t('registers.amount')}</th><th>{t('registers.reason')}</th><th>{t('common.user')}</th></tr></thead><tbody>{#each report.cashMovements as movement (movement.id)}<tr><td>{formatDate(movement.createdAt)}</td><td>{t(movement.kind === 'in' ? 'registers.cashIn' : 'registers.cashOut')}</td><td class="numeric">{money(movement.amount)}</td><td class="reason">{movement.reason}</td><td>{movement.userId}</td></tr>{:else}<tr><td colspan="5" class="empty-state">{t('common.empty')}</td></tr>{/each}</tbody></table></div></section>
     {#if report.session.note}<section class="section"><h3>{t('registers.note')}</h3><p class="note">{report.session.note}</p></section>{/if}
   {:else if !error}<p class="alert" role="status">{t(allowed ? 'registers.blindClose' : 'errors.denied')}</p>{/if}
 </section>

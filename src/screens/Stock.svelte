@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { group, quantity } from '../lib/format';
   import { onMount } from 'svelte';
   import { SlidersHorizontal, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -25,7 +26,7 @@
   let adjusting = $state(false);
   let selected = $state<StockProduct | undefined>();
   let generation = 0;
-  function money(amount: number) { return `${fixed(amount, Number(setting('currency.decimals', '2')))} ${setting('currency.symbol')}`; }
+  function money(amount: number) { return `${group(fixed(amount, Number(setting('currency.decimals', '2'))))} ${setting('currency.symbol')}`; }
 
   async function load(reset = false) {
     if (reset) offset = 0;
@@ -54,16 +55,15 @@
     <form class="toolbar section" onsubmit={(event) => { event.preventDefault(); void load(true); }}>
       <label class="field search">{t('stock.search')}<input type="search" bind:value={query} placeholder={t('stock.search')} oninput={() => void load(true)} /></label>
       <label class="checkbox"><input type="checkbox" bind:checked={lowOnly} onchange={() => void load(true)} />{t('stock.lowOnly')}</label>
-      <button type="submit" disabled={loading}><SlidersHorizontal size={18} />{t('common.filter')}</button>
     </form>
     {#if error}<p class="alert error" role="alert">{error}</p>{/if}
     {#if notice}<p class="alert success" role="status">{t(notice)}</p>{/if}
     {#if loading}<p role="status">{t('common.loading')}</p>{:else if !error}
       <div class="summary-strip"><div class="summary-item">{t('stock.value')}<strong>{money(value)}</strong></div><div class="summary-item">{t('products.title')}<strong>{total}</strong></div></div>
       <div class="table-wrap"><table><thead><tr><th>{t('products.sku')}</th><th>{t('stock.product')}</th><th>{t('common.unit')}</th><th class="numeric">{t('products.cost')}</th><th class="numeric">{t('stock.quantity')}</th><th class="numeric">{t('stock.minStock')}</th><th>{t('common.status')}</th>{#if can('stock.adjust')}<th>{t('common.actions')}</th>{/if}</tr></thead><tbody>
-        {#each rows as product (product.id)}<tr><td>{product.sku}</td><td><strong>{product.name}</strong></td><td>{product.unit}</td><td class="numeric">{money(product.cost)}</td><td class="numeric">{fixed(product.stockQty, 3)}</td><td class="numeric">{product.minStock > 0 ? fixed(product.minStock, 3) : `${fixed(product.threshold, 3)} *`}</td><td>{#if product.stockQty <= product.threshold}<span class="badge warning">{t('stock.lowOnly')}</span>{:else}{t('common.none')}{/if}</td>{#if can('stock.adjust')}<td><button type="button" class="icon-button" title={t('stock.adjust')} aria-label={`${t('stock.adjust')} ${product.name}`} onclick={() => { selected = product; notice = ''; adjusting = true; }}><SlidersHorizontal size={18} /></button></td>{/if}</tr>{:else}<tr><td colspan={can('stock.adjust') ? 8 : 7} class="empty-state">{t('common.empty')}</td></tr>{/each}
+        {#each rows as product (product.id)}<tr><td>{product.sku}</td><td><strong>{product.name}</strong></td><td>{product.unit}</td><td class="numeric">{money(product.cost)}</td><td class="numeric">{quantity(product.stockQty)}</td><td class="numeric">{product.minStock > 0 ? quantity(product.minStock) : `${quantity(product.threshold)} *`}</td><td>{#if product.stockQty <= product.threshold}<span class="badge warning">{t('stock.lowOnly')}</span>{:else}{t('common.none')}{/if}</td>{#if can('stock.adjust')}<td><button type="button" class="row-action" title={t('stock.adjust')} aria-label={`${t('stock.adjust')} ${product.name}`} onclick={() => { selected = product; notice = ''; adjusting = true; }}><SlidersHorizontal size={18} />{t('stock.adjust')}</button></td>{/if}</tr>{:else}<tr><td colspan={can('stock.adjust') ? 8 : 7} class="empty-state">{t('common.empty')}</td></tr>{/each}
       </tbody></table></div>
-      <footer class="pagination"><span>{t('common.results', { count: total })}</span><div class="button-group"><button type="button" class="icon-button" title={t('common.previous')} aria-label={t('common.previous')} disabled={offset === 0} onclick={() => { offset -= limit; void load(); }}><ChevronLeft size={18} /></button><span>{t('common.pageOf', { page: Math.floor(offset / limit) + 1, total: Math.max(1, Math.ceil(total / limit)) })}</span><button type="button" class="icon-button" title={t('common.next')} aria-label={t('common.next')} disabled={offset + limit >= total} onclick={() => { offset += limit; void load(); }}><ChevronRight size={18} /></button></div></footer>
+      <footer class="pagination"><span>{t('common.results', { count: total })}</span><div class="button-group"><button type="button" class="row-action" title={t('common.previous')} aria-label={t('common.previous')} disabled={offset === 0} onclick={() => { offset -= limit; void load(); }}><ChevronLeft size={18} />{t('common.previous')}</button><span>{t('common.pageOf', { page: Math.floor(offset / limit) + 1, total: Math.max(1, Math.ceil(total / limit)) })}</span><button type="button" class="row-action" title={t('common.next')} aria-label={t('common.next')} disabled={offset + limit >= total} onclick={() => { offset += limit; void load(); }}><ChevronRight size={18} /></button></div></footer>
     {/if}
   {/if}
 </div>

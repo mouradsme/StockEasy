@@ -6,6 +6,7 @@
   import { t, languages, locale, setLanguage } from '../lib/i18n.svelte';
   import { session, type Session } from '../lib/session.svelte';
   import { themes, theme, setTheme } from '../lib/themes.svelte';
+  import { textSizes, textSize, setTextSize } from '../lib/textSize.svelte';
   let language = $state('');
   let current = $state('');
   let next = $state('');
@@ -49,6 +50,7 @@
   <header class="page-header"><h1>{t('settings.preferences')}</h1></header>
   {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if notice}<p class="alert success" role="status">{t(notice)}</p>{/if}
   <fieldset disabled={pending}><legend>{t('settings.appearance')}</legend><div class="theme-options">{#each themes as item}<label class="theme-option" class:selected={theme.id === item.id}><input type="radio" name="theme" value={item.id} checked={theme.id === item.id} onchange={() => setTheme(item.id)} />{#if item.id === 'clair'}<Sun size={20} />{:else if item.id === 'nuit'}<Moon size={20} />{:else}<Palette size={20} />{/if}<span>{item.id === 'clair' ? t('settings.themeLight') : item.id === 'nuit' ? t('settings.themeDark') : item.name}</span></label>{/each}</div></fieldset>
+  <fieldset><legend>{t('settings.textSize')}</legend><p class="field-help">{t('settings.textSizeHelp')}</p><div class="theme-options">{#each textSizes as size}<label class="theme-option size-option" class:selected={textSize.value === size}><input type="radio" name="text-size" value={size} checked={textSize.value === size} onchange={() => setTextSize(size)} /><span class="sample sample-{size}" aria-hidden="true">Aa</span>{t(`settings.textSize_${size}`)}</label>{/each}</div></fieldset>
   {#if loading}<p role="status">{t('common.loading')}</p>{:else if !ready}<button onclick={() => void load()}>{t('common.retry')}</button>{:else}
     <form onsubmit={saveLanguage}><fieldset disabled={pending}><legend>{t('settings.language')}</legend><div class="toolbar"><label class="field search">{t('common.language')}<select bind:value={language}>{#each languages as item}<option value={item.code}>{item.name}</option>{/each}</select></label><button type="submit" disabled={language === session.user?.language && language === locale.code}><Save size={16} />{t('common.save')}</button></div></fieldset></form>
     <form onsubmit={changePassword}><fieldset disabled={pending}><legend>{t('settings.account')}</legend><div class="form-grid">
@@ -64,4 +66,6 @@
   .theme-options { display: flex; flex-wrap: wrap; gap: .75rem; }
   .theme-option { display: flex; align-items: center; gap: .65rem; padding: .8rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; background: var(--surface); }
   .theme-option.selected { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+  .sample { font-family: var(--font-heading); font-weight: 800; line-height: 1; }
+  .sample-normal { font-size: 14px; } .sample-large { font-size: 18px; } .sample-xlarge { font-size: 23px; }
 </style>

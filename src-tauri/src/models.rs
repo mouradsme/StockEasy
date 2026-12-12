@@ -23,6 +23,7 @@ pub struct ProductInput {
     pub tax_rate: i64, pub cost: i64, pub min_stock: i64, pub active: bool,
     pub category_id: Option<i64>, pub barcodes: Vec<String>, pub prices: Vec<ProductPrice>,
     pub initial_stock: Option<i64>,
+    #[serde(default)] pub supplier_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -30,7 +31,7 @@ pub struct ProductInput {
 pub struct ProductRow {
     pub id: i64, pub sku: String, pub name: String, pub unit: String,
     pub tax_rate: i64, pub cost: i64, pub stock_qty: i64, pub min_stock: i64,
-    pub active: bool, pub category_id: Option<i64>,
+    pub active: bool, pub category_id: Option<i64>, pub supplier_id: Option<i64>,
     pub prices: Vec<ProductPrice>, pub barcodes: Vec<String>,
 }
 

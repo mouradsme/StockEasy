@@ -37,7 +37,7 @@
   "emptyDocument": "Add at least one line.",
   "emptyCart": "The cart is empty.",
   "paymentInsufficient": "The payment is insufficient.",
-  "overpayment": "The payment exceeds the outstanding amount.",
+  "overpayment": "This amount is more than what is owed.",
   "refundExceeded": "The refund quantity exceeds the available quantity.",
   "reasonRequired": "Enter a reason.",
   "inUse": "This item is in use and cannot be deleted.",
@@ -94,5 +94,8 @@
   "debtOverpaid": "The amount exceeds what remains",
   "defaultRegister": "The default register cannot be deleted or disabled",
   "registerInUse": "This register has history: disable it instead",
-  "onAccountCustomer": "A sale on account needs a customer"
+  "onAccountCustomer": "A sale on account needs a customer",
+  "inactiveSupplier": "This supplier is marked as old. Reactivate it first.",
+  "purchaseNotReceived": "The goods of this order have not been received yet.",
+  "purchaseHasPayments": "This order already has payments; it cannot be cancelled."
 }

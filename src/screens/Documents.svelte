@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { date as formatDate, group } from '../lib/format';
   import { untrack } from 'svelte';
   import { Plus, Filter, RefreshCw, ChevronLeft, ChevronRight, FolderOpen } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -12,7 +13,7 @@
   import { router } from '../lib/router.svelte';
 
   let { kind }: { kind?: DocumentKind } = $props();
-  function fixed(value: number) { return formatFixed(value, Number(setting('currency.decimals', '2'))); }
+  function fixed(value: number) { return group(formatFixed(value, Number(setting('currency.decimals', '2')))); }
   interface Row { id: number; kind: DocumentKind; status: 'draft' | 'validated' | 'cancelled'; number: string | null; date: string; customerName: string | null; totalHt: number; totalTax: number; totalTtc: number; paid: number; sourceDocumentId: number | null }
   interface Editor { id: number | null; kind: DocumentKind; sourceDocumentId: number | null; key: number }
   const kinds: DocumentKind[] = ['ticket', 'delivery', 'invoice', 'credit', 'receipt'];
@@ -91,22 +92,21 @@
     </header>
     {#if can('documents.view')}
       <form class="toolbar" onsubmit={(event) => { event.preventDefault(); void load(0, true); }}>
-        <label class="field search">{t('documents.search')}<input type="search" bind:value={query} disabled={pending} /></label>
-        <label class="field">{t('documents.kind')}<select bind:value={filterKind} disabled={pending}><option value="">{t('common.all')}</option>{#each kinds as item}<option value={item}>{t(`documents.${item}`)}</option>{/each}</select></label>
-        <label class="field">{t('documents.status')}<select bind:value={status} disabled={pending}><option value="">{t('common.all')}</option>{#each ['draft', 'validated', 'cancelled'] as item}<option value={item}>{t(`documents.${item}`)}</option>{/each}</select></label>
-        <label class="field">{t('common.from')}<input type="date" bind:value={from} max={to || undefined} disabled={pending} /></label>
-        <label class="field">{t('common.to')}<input type="date" bind:value={to} min={from || undefined} disabled={pending} /></label>
-        <button type="submit" disabled={pending}><Filter size={18} />{t('common.filter')}</button>
+        <label class="field search">{t('documents.search')}<input type="search" bind:value={query} oninput={() => void load(0, true)} placeholder={t('documents.search')} /></label>
+        <label class="field">{t('documents.kind')}<select bind:value={filterKind} disabled={pending} onchange={() => void load(0, true)}><option value="">{t('common.all')}</option>{#each kinds as item}<option value={item}>{t(`documents.${item}`)}</option>{/each}</select></label>
+        <label class="field">{t('documents.status')}<select bind:value={status} disabled={pending} onchange={() => void load(0, true)}><option value="">{t('common.all')}</option>{#each ['draft', 'validated', 'cancelled'] as item}<option value={item}>{t(`documents.${item}`)}</option>{/each}</select></label>
+        <label class="field">{t('common.from')}<input type="date" bind:value={from} max={to || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
+        <label class="field">{t('common.to')}<input type="date" bind:value={to} min={from || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
       </form>
       {#if error}<p class="alert error" role="alert">{error}</p>{/if}
       {#if pending}<p role="status">{t('common.loading')}</p>{/if}
-      <div class="summary-strip"><div class="summary-item">{t('common.count')}<strong>{total}</strong></div><div class="summary-item">{t('documents.totalTtc')}<strong>{fixed(sumTtc)}</strong></div></div>
+      <div class="summary-strip"><div class="summary-item">{t('common.count')}<strong>{total}</strong></div><div class="summary-item">{t('documents.totalTtc')}<strong>{group(fixed(sumTtc))}</strong></div></div>
       <div class="table-wrap"><table>
         <thead><tr><th>{t('documents.date')}</th><th>{t('documents.kind')}</th><th>{t('documents.number')}</th><th>{t('documents.customer')}</th><th>{t('documents.status')}</th><th class="numeric">{t('documents.totalTtc')}</th><th class="numeric">{t('documents.paid')}</th><th>{t('common.actions')}</th></tr></thead>
-        <tbody>{#each rows as row (row.id)}<tr><td>{row.date}</td><td>{t(`documents.${row.kind}`)}</td><td>{row.number ?? `${t('documents.draft')} #${row.id}`}</td><td>{row.customerName ?? t('pos.walkIn')}</td><td><span class={`status ${row.status}`}>{t(`documents.${row.status}`)}</span></td><td class="numeric">{fixed(row.totalTtc)}</td><td class="numeric">{fixed(row.paid)}</td><td><button class="icon-button" title={t('common.open')} aria-label={`${t('common.open')} ${row.number ?? row.id}`} disabled={pending} onclick={() => editor = { id: row.id, kind: row.kind, sourceDocumentId: row.sourceDocumentId, key: ++editorKey }}><FolderOpen size={18} /></button></td></tr>
+        <tbody>{#each rows as row (row.id)}<tr><td>{formatDate(row.date)}</td><td>{t(`documents.${row.kind}`)}</td><td>{row.number ?? `${t('documents.draft')} #${row.id}`}</td><td>{row.customerName ?? t('pos.walkIn')}</td><td><span class={`status ${row.status}`}>{t(`documents.${row.status}`)}</span></td><td class="numeric">{group(fixed(row.totalTtc))}</td><td class="numeric">{group(fixed(row.paid))}</td><td><button class="row-action" title={t('common.open')} aria-label={`${t('common.open')} ${row.number ?? row.id}`} disabled={pending} onclick={() => editor = { id: row.id, kind: row.kind, sourceDocumentId: row.sourceDocumentId, key: ++editorKey }}><FolderOpen size={18} />{t('common.open')}</button></td></tr>
         {:else}<tr><td colspan="8" class="empty-state">{t(pending ? 'common.loading' : 'documents.empty')}</td></tr>{/each}</tbody>
       </table></div>
-      <footer class="pagination"><span>{t('common.results', { count: total })}</span><div class="button-group"><button class="icon-button" title={t('common.previous')} aria-label={t('common.previous')} disabled={pending || offset === 0} onclick={() => load(Math.max(0, offset - limit))}><ChevronLeft size={18} /></button><span>{t('common.pageOf', { page: Math.floor(offset / limit) + 1, total: Math.max(1, Math.ceil(total / limit)) })}</span><button class="icon-button" title={t('common.next')} aria-label={t('common.next')} disabled={pending || offset + limit >= total} onclick={() => load(offset + limit)}><ChevronRight size={18} /></button></div></footer>
+      <footer class="pagination"><span>{t('common.results', { count: total })}</span><div class="button-group"><button class="row-action" title={t('common.previous')} aria-label={t('common.previous')} disabled={pending || offset === 0} onclick={() => load(Math.max(0, offset - limit))}><ChevronLeft size={18} />{t('common.previous')}</button><span>{t('common.pageOf', { page: Math.floor(offset / limit) + 1, total: Math.max(1, Math.ceil(total / limit)) })}</span><button class="row-action" title={t('common.next')} aria-label={t('common.next')} disabled={pending || offset + limit >= total} onclick={() => load(offset + limit)}>{t('common.next')}<ChevronRight size={18} /></button></div></footer>
     {:else if !createKinds.length}<p class="alert error" role="alert">{t('errors.denied')}</p>{/if}
   </section>
 {/if}

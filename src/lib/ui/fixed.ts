@@ -4,6 +4,7 @@ import { parseFixed } from '../money';
 export type FixedInputProps = Omit<HTMLInputAttributes, 'type' | 'value' | 'min' | 'max' | 'step' | 'oninput' | 'onchange' | 'onblur'> & {
   value?: number;
   decimals?: number;
+  trim?: boolean;
   min?: number;
   max?: number;
   label?: string;

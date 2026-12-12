@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 
 pub fn product(connection: &Connection, id: i64) -> Result<ProductRow> {
-    let mut product = connection.query_row("SELECT id,sku,name,unit,tax_rate,cost,stock_qty,min_stock,active,category_id FROM products WHERE id=?", [id], |row| Ok(ProductRow {
-        id: row.get(0)?, sku: row.get(1)?, name: row.get(2)?, unit: row.get(3)?, tax_rate: row.get(4)?, cost: row.get(5)?, stock_qty: row.get(6)?, min_stock: row.get(7)?, active: row.get(8)?, category_id: row.get(9)?, prices: vec![], barcodes: vec![],
+    let mut product = connection.query_row("SELECT id,sku,name,unit,tax_rate,cost,stock_qty,min_stock,active,category_id,supplier_id FROM products WHERE id=?", [id], |row| Ok(ProductRow {
+        id: row.get(0)?, sku: row.get(1)?, name: row.get(2)?, unit: row.get(3)?, tax_rate: row.get(4)?, cost: row.get(5)?, stock_qty: row.get(6)?, min_stock: row.get(7)?, active: row.get(8)?, category_id: row.get(9)?, supplier_id: row.get(10)?, prices: vec![], barcodes: vec![],
     }))?;
     let mut statement = connection.prepare("SELECT price_level_id,price FROM product_prices WHERE product_id=? ORDER BY price_level_id")?;
     product.prices = statement.query_map([id], |row| Ok(ProductPrice { price_level_id: row.get(0)?, price: row.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
@@ -40,10 +40,10 @@ fn save(connection: &Connection, input: ProductInput, session: &Session) -> Resu
         money::nonnegative(input.initial_stock.unwrap_or(0))?;
     }
     let id = if let Some(id) = input.id {
-        connection.execute("UPDATE products SET sku=?,name=?,unit=?,tax_rate=?,cost=?,min_stock=?,active=?,category_id=? WHERE id=?", params![input.sku.trim(), input.name.trim(), input.unit.trim(), input.tax_rate, input.cost, input.min_stock, input.active, input.category_id, id])?;
+        connection.execute("UPDATE products SET sku=?,name=?,unit=?,tax_rate=?,cost=?,min_stock=?,active=?,category_id=?,supplier_id=? WHERE id=?", params![input.sku.trim(), input.name.trim(), input.unit.trim(), input.tax_rate, input.cost, input.min_stock, input.active, input.category_id, input.supplier_id, id])?;
         id
     } else {
-        connection.execute("INSERT INTO products(sku,name,unit,tax_rate,cost,min_stock,active,category_id) VALUES(?,?,?,?,?,?,?,?)", params![input.sku.trim(), input.name.trim(), input.unit.trim(), input.tax_rate, input.cost, input.min_stock, input.active, input.category_id])?;
+        connection.execute("INSERT INTO products(sku,name,unit,tax_rate,cost,min_stock,active,category_id,supplier_id) VALUES(?,?,?,?,?,?,?,?,?)", params![input.sku.trim(), input.name.trim(), input.unit.trim(), input.tax_rate, input.cost, input.min_stock, input.active, input.category_id, input.supplier_id])?;
         connection.last_insert_rowid()
     };
     connection.execute("DELETE FROM product_prices WHERE product_id=?", [id])?;

@@ -619,3 +619,57 @@ fn on_account_checkout_leaves_a_balance_paid_in_installments() {
     fail(&state, "pos_checkout", denied, "pos.on_account");
     ledger(&state);
 }
+
+#[test]
+fn purchases_receive_stock_update_cost_and_track_supplier_balance() {
+    let state = setup();
+    let a = product(&state, "A", 1000, 0);
+    let b = product(&state, "B", 2000, 5000);
+    let supplier = call(&state, "save_supplier", json!({"name":"Grossiste","phone":"0555"}))["id"].as_i64().unwrap();
+    let suggestion = |state: &State| call(state, "restock_suggestions", json!({})).as_array().unwrap().iter().find(|row| row["productId"] == a).cloned().unwrap();
+    assert_eq!(suggestion(&state)["suggested"], 2000);
+    assert!(suggestion(&state)["supplierId"].is_null());
+    fail(&state, "save_purchase", json!({"supplierId":supplier,"date":"2026-01-10","lines":[]}), "errors.emptyDocument");
+    fail(&state, "save_purchase", json!({"supplierId":supplier,"date":"2026-01-10","lines":[{"productId":a,"qty":1000,"unitCost":1},{"productId":a,"qty":1000,"unitCost":1}]}), "errors.duplicateLine");
+    let lines = json!([{"productId":a,"qty":2000,"unitCost":80},{"productId":b,"qty":1500,"unitCost":120}]);
+    let purchase = call(&state, "save_purchase", json!({"supplierId":supplier,"date":"2026-01-10","lines":lines}))["id"].as_i64().unwrap();
+    assert_eq!(call(&state, "get_purchase", json!({"id":purchase}))["total"], 340);
+    assert_eq!(suggestion(&state)["onOrder"], 2000);
+    assert_eq!(suggestion(&state)["suggested"], 0);
+    let number = call(&state, "order_purchase", json!({"id":purchase}))["number"].as_str().unwrap().to_owned();
+    assert!(number.starts_with("BA"), "{number}");
+    let session = open(&state, 1, 10000);
+    fail(&state, "receive_purchase", json!({"id":purchase,"payment":{"amount":341,"method":"cash","sessionId":session}}), "errors.overpayment");
+    assert_eq!(call(&state, "get_product", json!({"id":a}))["stockQty"], 0);
+    let received = call(&state, "receive_purchase", json!({"id":purchase,"payment":{"amount":100,"method":"cash","sessionId":session}}));
+    assert_eq!(received["products"], 2);
+    assert_eq!(received["number"], number.as_str());
+    let product_a = call(&state, "get_product", json!({"id":a}));
+    assert_eq!(product_a["stockQty"], 2000);
+    assert_eq!(product_a["cost"], 80);
+    assert_eq!(product_a["supplierId"], supplier);
+    assert_eq!(call(&state, "get_supplier", json!({"id":supplier}))["owed"], 240);
+    state.inspect(|connection| assert_eq!(scalar(connection, "SELECT amount FROM cash_movements WHERE kind='out'"), 100));
+    fail(&state, "save_purchase", json!({"id":purchase,"supplierId":supplier,"date":"2026-01-10","lines":lines}), "errors.documentImmutable");
+    fail(&state, "cancel_purchase", json!({"id":purchase}), "errors.purchaseHasPayments");
+    let second = call(&state, "save_purchase", json!({"supplierId":supplier,"date":"2026-01-11","lines":[{"productId":a,"qty":1000,"unitCost":100}]}))["id"].as_i64().unwrap();
+    call(&state, "receive_purchase", json!({"id":second}));
+    assert_eq!(call(&state, "get_supplier", json!({"id":supplier}))["owed"], 340);
+    fail(&state, "pay_supplier", json!({"supplierId":supplier,"amount":341,"method":"transfer"}), "errors.overpayment");
+    call(&state, "pay_supplier", json!({"supplierId":supplier,"amount":300,"method":"transfer"}));
+    assert_eq!(call(&state, "get_purchase", json!({"id":purchase}))["paid"], 340);
+    assert_eq!(call(&state, "get_purchase", json!({"id":second}))["paid"], 60);
+    let third = call(&state, "save_purchase", json!({"supplierId":supplier,"date":"2026-01-12","lines":[{"productId":b,"qty":1000,"unitCost":0}]}))["id"].as_i64().unwrap();
+    call(&state, "receive_purchase", json!({"id":third}));
+    assert_eq!(call(&state, "get_product", json!({"id":b}))["cost"], 120);
+    call(&state, "cancel_purchase", json!({"id":third}));
+    assert_eq!(call(&state, "get_product", json!({"id":b}))["stockQty"], 6500);
+    let draft_id = call(&state, "save_purchase", json!({"supplierId":supplier,"date":"2026-01-13","lines":[{"productId":b,"qty":1000,"unitCost":5}]}))["id"].as_i64().unwrap();
+    call(&state, "delete_purchase", json!({"id":draft_id}));
+    let list = call(&state, "list_purchases", json!({"status":"unpaid"}));
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["owed"], 40);
+    ledger(&state);
+    add_cashier(&state, "cashier"); login(&state, "cashier");
+    fail(&state, "save_supplier", json!({"name":"X"}), "supply.edit");
+}

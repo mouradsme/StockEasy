@@ -8,5 +8,6 @@ pub(crate) mod pos;
 pub(crate) mod registers;
 pub(crate) mod settings;
 pub(crate) mod stock;
+pub(crate) mod supply;
 pub(crate) mod templates;
 pub(crate) mod users;

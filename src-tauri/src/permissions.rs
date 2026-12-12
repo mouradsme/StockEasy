@@ -6,7 +6,7 @@ use serde_json::Value;
 
 pub const ALL: &[&str] = &[
     "pos.sell", "pos.on_account", "pos.discount", "pos.price_override", "pos.refund", "products.view", "products.edit", "products.delete",
-    "prices.edit", "customers.edit", "customers.debts", "dashboard.view", "stock.view", "stock.adjust", "stock.receive", "documents.view", "documents.create",
+    "prices.edit", "customers.edit", "customers.debts", "dashboard.view", "stock.view", "stock.adjust", "stock.receive", "supply.view", "supply.edit", "supply.pay", "documents.view", "documents.create",
     "documents.validate", "documents.cancel", "journal.view", "journal.activity", "registers.operate", "registers.manage",
     "templates.edit", "users.manage", "settings.edit",
 ];
@@ -83,6 +83,14 @@ pub fn authorize(connection: &Connection, command: &str, payload: &Value, sessio
             let session = user(session)?;
             return if has(session, "registers.manage") { Ok(()) } else { require(session, "registers.operate") };
         }
+        "list_suppliers" => {
+            let session = user(session)?;
+            return if has(session, "supply.view") || has(session, "products.edit") { Ok(()) } else { Err(AppError::denied("supply.view")) };
+        }
+        "get_supplier" | "list_purchases" | "get_purchase" | "restock_suggestions" => "supply.view",
+        "save_supplier" | "save_purchase" | "order_purchase" | "cancel_purchase" | "delete_purchase" => "supply.edit",
+        "receive_purchase" => "stock.receive",
+        "pay_supplier" => "supply.pay",
         "pos_checkout" | "pos_recent_tickets" => "pos.sell",
         "pos_refund" => "pos.refund",
         "sales_journal" | "daily_summary" => "journal.view",
