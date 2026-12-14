@@ -10,7 +10,7 @@
   import { loadSettings, settings, setting, settingEnabled } from '../lib/settings.svelte';
   import type { Register } from '../lib/register.svelte';
   import { fixed } from '../lib/money';
-  import { renderZReport, zReportData, printHtml, type RegisterReport as Report, type PrintDocument } from '../lib/print';
+  import { renderZReport, zReportData, type RegisterReport as Report, type PrintDocument } from '../lib/print';
 
   let { sessionId }: { sessionId: number } = $props();
   let report = $state<Report | null>(null);

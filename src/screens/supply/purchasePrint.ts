@@ -1,4 +1,5 @@
-import { escapeHtml, printHtml } from '../../lib/print';
+import { escapeHtml } from '../../lib/print';
+import { printPage } from '../../lib/printPreview.svelte';
 import { t, locale, languages } from '../../lib/i18n.svelte';
 import { setting } from '../../lib/settings.svelte';
 import { date, money, quantity } from '../../lib/format';
@@ -31,5 +32,5 @@ export async function printPurchase(purchase: Purchase): Promise<void> {
     ${purchase.note ? `<p>${escapeHtml(purchase.note)}</p>` : ''}
     <footer><div>${escapeHtml(t('supply.signature'))}</div><div>${escapeHtml(t('supply.supplierSignature'))}</div></footer>
   </body></html>`;
-  await printHtml(html);
+  await printPage(html);
 }

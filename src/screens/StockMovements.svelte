@@ -1,47 +1,31 @@
 <script lang="ts">
   import { date as formatDate, quantity } from '../lib/format';
   import { onMount } from 'svelte';
-  import { RefreshCw, ChevronLeft, ChevronRight, Search } from 'lucide-svelte';
+  import { ChevronLeft, ChevronRight, Search, ArrowDownToLine, ArrowUpFromLine, X } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { formatError } from '../lib/errors';
   import { t, hasTranslation } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
-  import { fixed } from '../lib/money';
 
-  interface ProductOption { id: number; sku: string; name: string }
-  interface Movement { id: number; productId: number; sku: string; name: string; documentId: number | null; kind: string; qty: number; reason: string; userId: number; createdAt: string }
+  type Direction = 'in' | 'out' | null;
+  interface Category { id: number; name: string }
+  interface Movement { id: number; productId: number; sku: string; name: string; unit: string; documentId: number | null; reference: string | null; kind: string; qty: number; reason: string; userId: number; userName: string | null; createdAt: string }
   let rows = $state<Movement[]>([]);
+  let categories = $state<Category[]>([]);
+  let categoryId = $state<number | null>(null);
+  let direction = $state<Direction>(null);
+  let counts = $state({ in: 0, out: 0 });
   let total = $state(0);
   let offset = $state(0);
   const limit = 25;
-  let productId = $state<number | null>(null);
-  let selectedProduct = $state<ProductOption | null>(null);
-  let products = $state<ProductOption[]>([]);
   let query = $state('');
-  let productOffset = $state(0);
-  let productTotal = $state(0);
-  let productsLoading = $state(false);
-  let productsError = $state('');
   let from = $state('');
   let to = $state('');
   let loading = $state(false);
   let error = $state('');
   let generation = 0;
-  let productGeneration = 0;
+  const filtered = $derived(!!query || !!from || !!to || categoryId !== null || direction !== null);
 
-  async function loadProducts(reset = false) {
-    if (reset) productOffset = 0;
-    const request = ++productGeneration;
-    productsLoading = true; productsError = '';
-    try {
-      if (!can('stock.view')) throw new Error('errors.denied');
-      const result = await execute<{ rows: ProductOption[]; total: number }>('search_products', { query, includeInactive: true, categoryId: null, offset: productOffset, limit });
-      if (request !== productGeneration) return;
-      if (productOffset > 0 && productOffset >= result.total) { productOffset = Math.max(0, Math.floor((result.total - 1) / limit) * limit); await loadProducts(); return; }
-      products = result.rows; productTotal = result.total;
-    } catch (cause) { if (request === productGeneration) { products = []; productsError = formatError(cause); } }
-    finally { if (request === productGeneration) productsLoading = false; }
-  }
   async function load(reset = false) {
     if (reset) offset = 0;
     const request = ++generation;
@@ -49,47 +33,56 @@
     try {
       if (!can('stock.view')) throw new Error('errors.denied');
       if (from && to && from > to) throw new Error('errors.invalidDate');
-      const result = await execute<{ rows: Movement[]; total: number }>('stock_movements', { productId, from: from || null, to: to || null, offset, limit });
+      const [result, nextCategories] = await Promise.all([
+        execute<{ rows: Movement[]; total: number; counts: { in: number; out: number } }>('stock_movements', { query, categoryId, direction, from: from || null, to: to || null, offset, limit }),
+        execute<Category[]>('list_categories'),
+      ]);
       if (request !== generation) return;
       if (offset > 0 && offset >= result.total) { offset = Math.max(0, Math.floor((result.total - 1) / limit) * limit); await load(); return; }
-      rows = result.rows; total = result.total;
+      rows = result.rows; total = result.total; counts = result.counts; categories = nextCategories;
     } catch (cause) { if (request === generation) { rows = []; error = formatError(cause); } }
     finally { if (request === generation) loading = false; }
   }
-  function choose() {
-    selectedProduct = products.find(item => item.id === productId) ?? (selectedProduct?.id === productId ? selectedProduct : null);
-    void load(true);
-  }
-  onMount(() => { void load(); void loadProducts(); return () => { generation++; productGeneration++; }; });
+  function show(next: Direction) { direction = direction === next ? null : next; void load(true); }
+  function clearFilters() { query = ''; from = ''; to = ''; categoryId = null; direction = null; void load(true); }
+  function kindLabel(kind: string) { return t(hasTranslation(`stock.kind_${kind}`) ? `stock.kind_${kind}` : 'common.none'); }
+  onMount(() => { void load(); return () => { generation++; }; });
 </script>
 
 <section aria-label={t('stock.movements')}>
-  <header class="page-header"><h2>{t('stock.movements')}</h2><button type="button" class="icon-button" title={t('common.refresh')} aria-label={t('common.refresh')} disabled={loading || productsLoading} onclick={() => { void load(); void loadProducts(); }}><RefreshCw size={18} /></button></header>
-  <fieldset><legend>{t('stock.product')}</legend>
-    <form class="toolbar" onsubmit={(event) => { event.preventDefault(); void loadProducts(true); }}>
-      <label class="field search">{t('stock.search')}<input type="search" bind:value={query} placeholder={t('stock.search')} oninput={() => void loadProducts(true)} /></label>
-      <button type="submit" class="icon-button" title={t('common.search')} aria-label={t('common.search')} disabled={productsLoading}><Search size={18} /></button>
-      <label class="field search">{t('stock.product')}<select bind:value={productId} disabled={productsLoading} onchange={choose}>
-        <option value={null}>{t('common.all')}</option>
-        {#if selectedProduct && !products.some(item => item.id === selectedProduct?.id)}<option value={selectedProduct.id}>{selectedProduct.sku} · {selectedProduct.name}</option>{/if}
-        {#each products as product (product.id)}<option value={product.id}>{product.sku} · {product.name}</option>{/each}
-      </select></label>
-      <div class="button-group" role="group" aria-label={t('stock.product')}><button type="button" class="row-action" title={t('common.previous')} aria-label={`${t('stock.product')}: ${t('common.previous')}`} disabled={productsLoading || productOffset === 0} onclick={() => { productOffset -= limit; void loadProducts(); }}><ChevronLeft size={18} />{t('common.previous')}</button><button type="button" class="row-action" title={t('common.next')} aria-label={`${t('stock.product')}: ${t('common.next')}`} disabled={productsLoading || productOffset + limit >= productTotal} onclick={() => { productOffset += limit; void loadProducts(); }}><ChevronRight size={18} /></button></div>
-    </form>
-    {#if productsLoading}<p role="status">{t('common.loading')}</p>{:else if productsError}<p class="alert error" role="alert">{productsError}</p>{:else}<p class="field-help">{t('common.results', { count: productTotal })} · {t('common.pageOf', { page: Math.floor(productOffset / limit) + 1, total: Math.max(1, Math.ceil(productTotal / limit)) })}</p>{/if}
-  </fieldset>
+  <div class="tone-cards">
+    <button type="button" class="tone-card success" aria-pressed={direction === 'in'} onclick={() => show('in')}><span class="tone-icon"><ArrowDownToLine size={24} /></span><span class="tone-text"><span>{t('stock.entries')}</span><strong>{counts.in}</strong><small>{t('stock.entriesHint')}</small></span></button>
+    <button type="button" class="tone-card danger" aria-pressed={direction === 'out'} onclick={() => show('out')}><span class="tone-icon"><ArrowUpFromLine size={24} /></span><span class="tone-text"><span>{t('stock.exits')}</span><strong>{counts.out}</strong><small>{t('stock.exitsHint')}</small></span></button>
+  </div>
   <form class="toolbar" onsubmit={(event) => { event.preventDefault(); void load(true); }}>
+    <div class="search-field grow"><Search size={18} /><input type="search" aria-label={t('stock.search')} placeholder={t('stock.search')} bind:value={query} oninput={() => void load(true)} /></div>
     <label class="field">{t('common.from')}<input type="date" bind:value={from} max={to || undefined} onchange={() => void load(true)} /></label>
     <label class="field">{t('common.to')}<input type="date" bind:value={to} min={from || undefined} onchange={() => void load(true)} /></label>
-    <button type="submit" disabled={loading}>{t('common.filter')}</button>
-    <button type="button" disabled={loading || productsLoading} onclick={() => { productId = null; selectedProduct = null; query = ''; from = ''; to = ''; void load(true); void loadProducts(true); }}>{t('common.reset')}</button>
+    {#if filtered}<button type="button" class="align-end" onclick={clearFilters}><X size={17} />{t('stock.clearFilters')}</button>{/if}
   </form>
+  {#if categories.length}<div class="pill-row section" role="group" aria-label={t('products.category')}>
+    <button type="button" class="pill" aria-pressed={categoryId === null} onclick={() => { categoryId = null; void load(true); }}>{t('stock.allCategories')}</button>
+    {#each categories as category (category.id)}<button type="button" class="pill" aria-pressed={categoryId === category.id} onclick={() => { categoryId = category.id; void load(true); }}>{category.name}</button>{/each}
+  </div>{/if}
+  {#if direction}<p class="filter-note section"><span class:text-success={direction === 'in'} class:text-danger={direction === 'out'}>{t(direction === 'in' ? 'stock.onlyEntries' : 'stock.onlyExits')}</span><button type="button" class="small" onclick={() => show(direction)}>{t('stock.showAllMoves')}</button></p>{/if}
   {#if error}<p class="alert error" role="alert">{error}</p>{/if}
-  {#if loading}<p role="status">{t('common.loading')}</p>{:else if !error}<div class="table-wrap"><table><thead><tr><th>{t('common.date')}</th><th>{t('products.sku')}</th><th>{t('stock.product')}</th><th>{t('stock.kind')}</th><th class="numeric">{t('common.quantity')}</th><th>{t('common.reference')}</th><th>{t('common.reason')}</th><th>{t('common.user')}</th></tr></thead><tbody>
-    {#each rows as movement (movement.id)}<tr><td>{formatDate(movement.createdAt)}</td><td>{movement.sku}</td><td>{movement.name}</td><td>{t(hasTranslation(`stock.${movement.kind}`) ? `stock.${movement.kind}` : 'common.none')}</td><td class="numeric">{quantity(movement.qty)}</td><td>{movement.documentId ?? t('common.none')}</td><td class="reason">{movement.reason || t('common.none')}</td><td>{movement.userId}</td></tr>{:else}<tr><td colspan="8" class="empty-state">{t('stock.empty')}</td></tr>{/each}
-  </tbody></table></div><footer class="pagination"><span>{t('common.results', { count: total })}</span><div class="button-group"><button type="button" class="row-action" title={t('common.previous')} aria-label={t('common.previous')} disabled={offset === 0} onclick={() => { offset -= limit; void load(); }}><ChevronLeft size={18} />{t('common.previous')}</button><span>{t('common.pageOf', { page: Math.floor(offset / limit) + 1, total: Math.max(1, Math.ceil(total / limit)) })}</span><button type="button" class="row-action" title={t('common.next')} aria-label={t('common.next')} disabled={offset + limit >= total} onclick={() => { offset += limit; void load(); }}><ChevronRight size={18} /></button></div></footer>{/if}
+  {#if loading && !rows.length}<p role="status">{t('common.loading')}</p>{:else if !error}<div class="table-wrap section"><table class="moves"><thead><tr><th>{t('common.date')}</th><th>{t('stock.product')}</th><th>{t('stock.kind')}</th><th>{t('common.quantity')}</th><th>{t('stock.why')}</th><th>{t('stock.by')}</th></tr></thead><tbody>
+    {#each rows as movement (movement.id)}<tr class={movement.qty > 0 ? 'bar-success' : 'bar-danger'}>
+      <td class="nowrap">{formatDate(movement.createdAt)}</td>
+      <td><strong>{movement.name}</strong><span class="sub-line">{movement.sku}</span></td>
+      <td>{kindLabel(movement.kind)}</td>
+      <td><span class="tone-pill {movement.qty > 0 ? 'success' : 'danger'}">{#if movement.qty > 0}<ArrowDownToLine size={16} />{:else}<ArrowUpFromLine size={16} />{/if}<strong>{movement.qty > 0 ? '+' : '−'}{quantity(Math.abs(movement.qty))}</strong> {movement.unit}</span></td>
+      <td class="reason">{#if movement.reference}<strong>{movement.reference}</strong>{/if}{#if movement.reason}<span class:sub-line={!!movement.reference}>{movement.reason}</span>{/if}{#if !movement.reference && !movement.reason}<span class="muted">—</span>{/if}</td>
+      <td>{movement.userName ?? '—'}</td>
+    </tr>{:else}<tr><td colspan="6" class="empty-state">{t(filtered ? 'stock.noMovesFilter' : 'stock.empty')}</td></tr>{/each}
+  </tbody></table></div><footer class="pagination"><span>{t('common.results', { count: total })}</span><div class="button-group"><button type="button" class="row-action" aria-label={t('common.previous')} disabled={offset === 0} onclick={() => { offset -= limit; void load(); }}><ChevronLeft size={18} />{t('common.previous')}</button><span>{t('common.pageOf', { page: Math.floor(offset / limit) + 1, total: Math.max(1, Math.ceil(total / limit)) })}</span><button type="button" class="row-action" aria-label={t('common.next')} disabled={offset + limit >= total} onclick={() => { offset += limit; void load(); }}>{t('common.next')}<ChevronRight size={18} /></button></div></footer>{/if}
 </section>
 
 <style>
-  .reason { min-width: 10rem; max-width: 28rem; overflow-wrap: anywhere; }
+  .grow { flex: 1; min-width: 14rem; }
+  .align-end { align-self: flex-end; }
+  .moves td { vertical-align: middle; }
+  .reason { min-width: 10rem; max-width: 26rem; overflow-wrap: anywhere; }
+  .small { min-height: calc(var(--control-height) - 6px); font-size: .9rem; }
+  .text-success { color: var(--success); } .text-danger { color: var(--danger); }
 </style>

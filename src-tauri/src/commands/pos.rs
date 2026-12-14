@@ -10,7 +10,7 @@ fn checkout(connection: &Connection, mut input: CheckoutInput, user: &Session) -
         if input.customer_id.is_none() { return Err(AppError::invalid("errors.onAccountCustomer")); }
         if let Some(due) = &input.due_date { if common::date(due)? < common::date(&common::today())? { return Err(AppError::invalid("errors.invalidDate")); } }
     } else if input.due_date.is_some() { return Err(AppError::invalid("errors.invalid")); }
-    super::registers::owned(connection, input.session_id, user, true)?;
+    input.session_id = super::registers::resolve(connection, input.session_id, user)?;
     if input.payments.len() > 20 { return Err(AppError::invalid("errors.invalid")); }
     money::rate(input.discount)?;
     if input.discount != 0 || input.lines.iter().any(|line| line.discount != 0) { permissions::require(user, "pos.discount")?; }
@@ -53,8 +53,8 @@ fn refund(connection: &Connection, payload: &Value, user: &Session) -> Result<Va
     #[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct Selection { line_id: i64, qty: i64 }
     #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
     struct Input { session_id: i64, ticket_id: i64, lines: Vec<Selection>, method: String }
-    let input: Input = common::decode(payload)?;
-    super::registers::owned(connection, input.session_id, user, true)?;
+    let mut input: Input = common::decode(payload)?;
+    input.session_id = super::registers::resolve(connection, input.session_id, user)?;
     common::method(&input.method)?;
     let source = super::documents::get(connection, input.ticket_id)?;
     if source.kind != "ticket" { return Err(AppError::invalid("errors.invalidCreditSource")); }

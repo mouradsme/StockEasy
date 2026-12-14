@@ -3,8 +3,7 @@
   import { execute } from '../../lib/api';
   import { errorMessage } from '../../lib/errors';
   import { t } from '../../lib/i18n.svelte';
-  import { register } from '../../lib/register.svelte';
-  import { session } from '../../lib/session.svelte';
+  import { drawerSessionId } from '../../lib/register.svelte';
   import { money } from '../../lib/format';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import PaymentFields from './PaymentFields.svelte';
@@ -17,7 +16,7 @@
   let note = $state('');
   let pending = $state(false);
   let error = $state('');
-  const drawerSession = $derived(register.current && register.current.userId === session.user?.userId ? register.current.id : null);
+  const drawerSession = $derived(drawerSessionId());
   const uid = $props.id();
   const formId = `${uid}-pay`;
   $effect(() => { if (open) { amount = remaining; method = 'cash'; fromDrawer = true; note = ''; error = ''; } });

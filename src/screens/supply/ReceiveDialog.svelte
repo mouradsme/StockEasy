@@ -3,8 +3,8 @@
   import { execute } from '../../lib/api';
   import { errorMessage } from '../../lib/errors';
   import { t } from '../../lib/i18n.svelte';
-  import { can, session } from '../../lib/session.svelte';
-  import { register } from '../../lib/register.svelte';
+  import { can } from '../../lib/session.svelte';
+  import { drawerSessionId } from '../../lib/register.svelte';
   import { money, quantity } from '../../lib/format';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import PaymentFields from './PaymentFields.svelte';
@@ -18,7 +18,7 @@
   let fromDrawer = $state(true);
   let pending = $state(false);
   let error = $state('');
-  const drawerSession = $derived(register.current && register.current.userId === session.user?.userId ? register.current.id : null);
+  const drawerSession = $derived(drawerSessionId());
   const uid = $props.id();
   const formId = `${uid}-receive`;
   const mayPay = $derived(can('supply.pay'));

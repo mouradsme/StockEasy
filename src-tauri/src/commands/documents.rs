@@ -254,7 +254,7 @@ pub fn record_payment(connection: &Connection, document_id: i64, method: &str, a
     money::positive(amount)?;
     let document = get(connection, document_id)?;
     if document.status != "validated" || document.kind == "receipt" { return Err(AppError::conflict("errors.invalidPaymentDocument")); }
-    if let Some(session_id) = session_id { super::registers::owned(connection, session_id, user, true)?; }
+    let session_id = match session_id { Some(id) => Some(super::registers::resolve(connection, id, user)?), None => None };
     let owner_id = owner(connection, document_id)?;
     let signed = if document.kind == "credit" {
         if owner_id == document_id || money::add(document.paid, amount)? > document.total_ttc || paid(connection, owner_id)? < amount { return Err(AppError::conflict("errors.refundLimit")); }

@@ -61,19 +61,21 @@ def run(url, executable):
             page.on("pageerror", lambda error: errors.append(str(error)))
             page.expose_function("stockeasyTestExecute", lambda command, payload: backend.request(command, payload))
             page.add_init_script("""
-                if (!localStorage.getItem('stockeasy.language')) localStorage.setItem('stockeasy.language', 'en');
+                try { if (!localStorage.getItem('stockeasy.language')) localStorage.setItem('stockeasy.language', 'en'); } catch {}  // not in sandboxed frames (print preview)
                 globalThis.isTauri = true;
                 globalThis.printedDocuments = [];
                 document.addEventListener('load', event => {
                     const frame = event.target;
                     if (!(frame instanceof HTMLIFrameElement)) return;
-                    frame.contentWindow.print = () => {
+                    try { frame.contentWindow.print = () => {
                         globalThis.printedDocuments.push(frame.contentDocument.documentElement.outerHTML);
                         frame.contentWindow.dispatchEvent(new Event('afterprint'));
-                    };
+                    }; } catch {}  // the app's print preview frame is sandboxed
                 }, true);
                 globalThis.__TAURI_INTERNALS__ = {
                     async invoke(command, args) {
+                        if (command === 'list_printers') return [{ name: 'Test printer', isDefault: true }];
+                        if (command === 'print_silent') { globalThis.printedDocuments.push(args.html); return null; }
                         if (command !== 'execute') throw new Error('Unexpected test IPC: ' + command);
                         const response = await globalThis.stockeasyTestExecute(args.command, args.payload);
                         if (args.command === 'pos_checkout' && globalThis.holdCheckout) {
@@ -95,7 +97,7 @@ def run(url, executable):
                 page.get_by_label(text("setup", "confirmPassword"), exact=True).fill(password)
                 page.get_by_role("button", name=text("setup", "submit"), exact=True).click()
                 expect(page.get_by_role("button", name=text("login", "submit"), exact=True)).to_be_visible()
-                page.get_by_label(text("login", "username"), exact=True).fill("ui-admin")
+                page.get_by_label(text("login", "username"), exact=True).select_option("ui-admin")  # a dropdown of names
                 page.get_by_label(text("login", "password"), exact=True).fill(password)
                 page.get_by_role("button", name=text("login", "submit"), exact=True).click()
                 expect(page.get_by_role("heading", name=text("dashboard", "title"), exact=True)).to_be_visible()
@@ -104,22 +106,36 @@ def run(url, executable):
                 expect(page.get_by_role("heading", name=text("pos", "title"), exact=True)).to_be_visible()
                 print("PASS setup and login")
 
+                page.get_by_role("button", name=text("nav", "settings"), exact=True).click()
+                barcodes = page.get_by_role("checkbox", name=text("settings", "useBarcodes"))
+                expect(barcodes).not_to_be_checked()
+                barcodes.check()
+                automatic = page.get_by_role("checkbox", name=text("settings", "autoRegister"))
+                expect(automatic).to_be_checked()  # the till runs by itself by default
+                automatic.uncheck()  # the next steps exercise the manual till
+                page.get_by_label(text("settings", "defaultTax"), exact=True).fill("19.00")  # new products only ask for the essentials
+                page.get_by_role("button", name=text("settings", "save"), exact=True).click()
+                expect(page.get_by_text(text("settings", "saved"))).to_be_visible()
+
                 page.get_by_role("button", name=text("nav", "products"), exact=True).click()
                 page.get_by_role("button", name=text("products", "new"), exact=True).click()
-                page.get_by_label(text("products", "sku"), exact=True).fill("UI-001")
+                expect(page.get_by_label(text("products", "tax"), exact=True)).to_have_count(0)
                 page.get_by_label(text("products", "name"), exact=True).fill("Test coffee")
                 page.get_by_label(text("products", "unit"), exact=True).fill("Piece")
                 page.get_by_label(text("products", "initialStock"), exact=True).fill("10.000")
                 page.get_by_label(text("setup", "retail"), exact=True).fill("119.00")
-                page.get_by_label(text("products", "tax"), exact=True).fill("19.00")
                 page.get_by_role("button", name=text("products", "addBarcode"), exact=True).click()
                 page.get_by_label(text("products", "barcode"), exact=True).fill("1234567890123")
                 page.get_by_role("button", name=text("common", "save"), exact=True).click()
                 expect(page.get_by_role("cell", name="Test coffee Piece", exact=True)).to_be_visible()
-                products = backend.execute("search_products", {"query": "UI-001", "limit": 10, "offset": 0})
+                products = backend.execute("search_products", {"query": "Test coffee", "limit": 10, "offset": 0})
+                assert products["rows"][0]["sku"] == "P00001" and products["rows"][0]["taxRate"] == 1900
                 assert products["rows"][0]["stockQty"] == 10000
                 print("PASS product and initial stock")
 
+                automatic_session = backend.execute("list_registers")[0]["openSession"]
+                assert automatic_session is not None  # opened by itself at sign-in
+                backend.execute("register_close", {"sessionId": automatic_session["id"], "countedCash": 0})
                 page.get_by_role("button", name=text("nav", "registers"), exact=True).click()
                 select = page.get_by_role("button", name=f'{text("registers", "select")} Register 1', exact=True)
                 expect(select).to_be_disabled()  # the default register is selected automatically
@@ -161,6 +177,10 @@ def run(url, executable):
                 refund = page.get_by_role("dialog", name=text("pos", "refund"), exact=True)
                 refund.get_by_role("button", name=text("pos", "refundConfirm"), exact=True).click()
                 expect(refund.locator(".alert.success")).to_be_visible()
+                preview = page.get_by_role("dialog", name=text("printer", "previewTitle"), exact=True)
+                expect(preview.get_by_label(text("printer", "printer"), exact=True)).to_have_value("Test printer")
+                preview.get_by_role("button", name=text("printer", "printNow"), exact=True).click()
+                expect(preview).not_to_be_visible()
                 expect(refund).to_have_attribute("aria-busy", "false")
                 assert backend.execute("get_product", {"id": products["rows"][0]["id"]})["stockQty"] == 10000
                 printed = page.evaluate("globalThis.printedDocuments")
@@ -197,7 +217,7 @@ def run(url, executable):
                 expect(page.get_by_label(text("documents", "notes"), exact=True)).to_have_value("Unsaved document test")
                 print("PASS unsaved document navigation guards")
                 product_picker = page.get_by_role("group", name=text("documents", "addLine"), exact=True)
-                product_picker.get_by_label(text("pos", "search"), exact=True).fill("UI-001")
+                product_picker.get_by_label(text("pos", "search"), exact=True).fill("Test coffee")
                 product_picker.get_by_label(text("pos", "search"), exact=True).press("Enter")
                 page.get_by_role("button", name=f'{text("common", "add")} Test coffee', exact=True).click()
                 page.get_by_role("button", name=text("common", "save"), exact=True).click()

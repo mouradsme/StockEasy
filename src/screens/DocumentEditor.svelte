@@ -7,6 +7,7 @@
   import { formatError } from '../lib/errors';
   import { t, locale } from '../lib/i18n.svelte';
   import { can, session } from '../lib/session.svelte';
+  import { autoRegister, drawerSessionId } from '../lib/register.svelte';
   import { setting } from '../lib/settings.svelte';
   import { fixed as formatFixed, integer, lineTotals, roundDiv } from '../lib/money';
   import { defaultTemplate, render, printHtml, type DocumentKind, type PrintData, type Template } from '../lib/print';
@@ -313,7 +314,8 @@
     paymentAmount = due; paymentMethod = 'cash'; paymentSession = null; paymentError = '';
     pending = true;
     try {
-      registers = (await execute<Register[]>('list_registers')).filter(register => register.openSession && (register.openSession.userId === session.user?.userId || can('registers.manage')));
+      registers = (await execute<Register[]>('list_registers')).filter(register => register.openSession && (autoRegister() || register.openSession.userId === session.user?.userId || can('registers.manage')));
+      paymentSession = drawerSessionId();
       paymentOpen = true;
     }
     catch (cause) { error = formatError(cause); }

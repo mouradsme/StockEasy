@@ -1,5 +1,7 @@
 import '@fontsource-variable/manrope';
 import '@fontsource-variable/ibm-plex-sans';
+import '@fontsource-variable/alexandria';
+import '@fontsource-variable/cairo';
 import './styles/base.css';
 import './styles/components.css';
 import { mount } from 'svelte';

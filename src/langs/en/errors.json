@@ -97,5 +97,7 @@
   "onAccountCustomer": "A sale on account needs a customer",
   "inactiveSupplier": "This supplier is marked as old. Reactivate it first.",
   "purchaseNotReceived": "The goods of this order have not been received yet.",
-  "purchaseHasPayments": "This order already has payments; it cannot be cancelled."
+  "purchaseHasPayments": "This order already has payments; it cannot be cancelled.",
+  "registerManual": "The automatic till is turned off in the settings.",
+  "printerUnavailable": "The printer is not answering. Check that it is switched on and plugged in."
 }

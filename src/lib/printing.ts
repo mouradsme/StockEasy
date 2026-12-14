@@ -1,5 +1,6 @@
 import { execute } from './api';
-import { defaultTemplate, printHtml, render, renderZReport, type DocumentKind, type PrintData, type RegisterReport, type Template } from './print';
+import { printPage } from './printPreview.svelte';
+import { defaultTemplate, render, renderZReport, type DocumentKind, type PrintData, type RegisterReport, type Template } from './print';
 
 export type TemplateKind = DocumentKind | 'zreport';
 export interface StoredTemplate { id: number; kind: TemplateKind; name: string; language: string; isDefault: boolean; body: Template }
@@ -13,11 +14,11 @@ export async function defaultTemplateFor(kind: TemplateKind): Promise<StoredTemp
 /** Prints a saved document with the default template of its kind, in that template's language. */
 export async function printDocument(id: number, kind: DocumentKind, fallbackLanguage: string): Promise<void> {
   const [data, selected] = await Promise.all([execute<PrintData>('document_print_data', { id }), defaultTemplateFor(kind)]);
-  await printHtml(render(selected?.body ?? defaultTemplate(kind), data, selected?.language ?? fallbackLanguage));
+  await printPage(render(selected?.body ?? defaultTemplate(kind), data, selected?.language ?? fallbackLanguage));
 }
 
 /** Prints a register report with the default Z-report template when one exists. */
 export async function printRegisterReport(report: RegisterReport, company: Record<string, string>, fallbackLanguage: string): Promise<void> {
   const selected = await defaultTemplateFor('zreport');
-  await printHtml(renderZReport(report, company, selected?.language ?? fallbackLanguage, selected?.body.paper ?? '80mm', selected?.body));
+  await printPage(renderZReport(report, company, selected?.language ?? fallbackLanguage, selected?.body.paper ?? '80mm', selected?.body));
 }

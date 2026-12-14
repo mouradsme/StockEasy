@@ -19,7 +19,7 @@ pub struct ProductPrice { pub price_level_id: i64, pub price: i64 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProductInput {
-    pub id: Option<i64>, pub sku: String, pub name: String, pub unit: String,
+    pub id: Option<i64>, #[serde(default)] pub sku: String, pub name: String, pub unit: String,
     pub tax_rate: i64, pub cost: i64, pub min_stock: i64, pub active: bool,
     pub category_id: Option<i64>, pub barcodes: Vec<String>, pub prices: Vec<ProductPrice>,
     pub initial_stock: Option<i64>,

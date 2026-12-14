@@ -9,7 +9,7 @@
   import { can } from '../lib/session.svelte';
   import { fixed as formatFixed } from '../lib/money';
   import { setting } from '../lib/settings.svelte';
-  import { defaultTemplate, render, printHtml, type PrintData, type PrintDocument, type PrintLine, type Template } from '../lib/print';
+  import { defaultTemplate, render, type PrintData, type PrintDocument, type PrintLine, type Template } from '../lib/print';
   import QtyInput from '../lib/ui/QtyInput.svelte';
   import { toast } from '../lib/ui/toast.svelte.ts';
 

@@ -14,9 +14,11 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.0.0",
-    "@fontsource-variable/manrope": "^5.2.0",
+    "@fontsource-variable/alexandria": "^5.3.1",
+    "@fontsource-variable/cairo": "^5.3.1",
     "@fontsource-variable/ibm-plex-sans": "^5.2.0",
+    "@fontsource-variable/manrope": "^5.2.0",
+    "@tauri-apps/api": "^2.0.0",
     "lucide-svelte": "^0.468.0",
     "svelte": "^5.0.0"
   },

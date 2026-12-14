@@ -7,7 +7,10 @@
   import { t } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { saveSettings } from '../lib/settings.svelte';
+  import { refreshRegister } from '../lib/register.svelte';
+  import { listPrinters, type Printer } from '../lib/printPreview.svelte';
   import QtyInput from '../lib/ui/QtyInput.svelte';
+  import MoneyInput from '../lib/ui/MoneyInput.svelte';
   let values = $state<Record<string, string>>({});
   let loading = $state(true);
   let ready = $state(false);
@@ -15,6 +18,8 @@
   let saved = $state(false);
   let error = $state('');
   let generation = 0;
+  let printers = $state<Printer[]>([]);
+  async function findPrinters() { try { printers = await listPrinters(); } catch { printers = []; } }
   const prefixes = ['ticket', 'delivery', 'invoice', 'credit', 'receipt'];
   const showDemo = import.meta.env.DEV;
   let demoStock = $state(true);
@@ -47,11 +52,11 @@
     catch (cause) { if (request === generation) error = errorMessage(cause); }
     finally { if (request === generation) loading = false; }
   }
-  onMount(() => { void load(); return () => { generation++; }; });
+  onMount(() => { void load(); void findPrinters(); return () => { generation++; }; });
   async function save(event: SubmitEvent) {
     event.preventDefault(); if (pending || !ready || !can('settings.edit')) return;
     pending = true; saved = false; error = '';
-    try { await saveSettings({ ...values }); saved = true; }
+    try { await saveSettings({ ...values }); await refreshRegister().catch(() => {}); saved = true; }
     catch (cause) { error = errorMessage(cause); } finally { pending = false; }
   }
 </script>
@@ -77,12 +82,22 @@
       <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.stock')}</legend><div class="form-grid">
         <div class="field"><QtyInput label={t('settings.lowThreshold')} bind:value={() => Number(values['stock.lowThreshold'] ?? '0'), (next) => values['stock.lowThreshold'] = String(next)} min={0} /><small class="field-help">{t('settings.lowThresholdHint')}</small></div>
         <label class="checkbox"><input type="checkbox" checked={values['stock.allowNegative'] === '1'} onchange={(event) => values['stock.allowNegative'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.allowNegativeStock')}</label>
+        <label class="checkbox"><input type="checkbox" checked={values['products.useBarcodes'] === '1'} onchange={(event) => values['products.useBarcodes'] = event.currentTarget.checked ? '1' : '0'} /><span>{t('settings.useBarcodes')}<small class="field-help">{t('settings.useBarcodesHelp')}</small></span></label>
+        <div class="field"><MoneyInput label={t('settings.defaultTax')} bind:value={() => Number(values['products.defaultTax'] ?? '0'), (next) => values['products.defaultTax'] = String(next)} min={0} max={10000} /><small class="field-help">{t('settings.defaultTaxHint')}</small></div>
       </div></fieldset>
       <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.customers')}</legend><div class="form-grid">
         <label class="field">{t('settings.reminderDays')}<input type="number" min="1" max="3650" step="1" required bind:value={() => Number(values['customers.reminderDays'] ?? '30'), (next) => values['customers.reminderDays'] = String(Math.trunc(Number(next) || 0))} /><small class="field-help">{t('settings.reminderDaysHint')}</small></label>
       </div></fieldset>
       <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.pos')}</legend><label class="checkbox"><input type="checkbox" checked={values['pos.autoPrint'] === '1'} onchange={(event) => values['pos.autoPrint'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.autoPrintTicket')}</label></fieldset>
-      <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.registers')}</legend><label class="checkbox"><input type="checkbox" checked={values['registers.blindClose'] === '1'} onchange={(event) => values['registers.blindClose'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.blindClose')}</label></fieldset>
+      <fieldset disabled={pending || !can('settings.edit')}><legend>{t('printer.settingsTitle')}</legend>
+        <label class="checkbox"><input type="checkbox" checked={values['printing.direct'] === '1'} onchange={(event) => values['printing.direct'] = event.currentTarget.checked ? '1' : '0'} />{t('printer.direct')}</label>
+        <p class="field-help">{t('printer.directHelp')}</p>
+        <div class="form-grid">
+          {#each ['printing.ticketPrinter', 'printing.documentPrinter'] as key}<label class="field">{t(key === 'printing.ticketPrinter' ? 'printer.ticketPrinter' : 'printer.documentPrinter')}<select bind:value={values[key]}><option value="">{t('printer.useDefault')}</option>{#each printers as item (item.name)}<option value={item.name}>{item.name}</option>{/each}{#if values[key] && !printers.some(item => item.name === values[key])}<option value={values[key]}>{values[key]}</option>{/if}</select></label>{/each}
+        </div>
+        <button type="button" onclick={() => void findPrinters()}><RefreshCw size={17} />{t('printer.refresh')}</button>
+      </fieldset>
+      <fieldset disabled={pending || !can('settings.edit')}><legend>{t('settings.registers')}</legend><label class="checkbox"><input type="checkbox" checked={values['registers.auto'] === '1'} onchange={(event) => values['registers.auto'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.autoRegister')}</label><p class="field-help">{t('settings.autoRegisterHelp')}</p><label class="checkbox"><input type="checkbox" checked={values['registers.blindClose'] === '1'} onchange={(event) => values['registers.blindClose'] = event.currentTarget.checked ? '1' : '0'} />{t('settings.blindClose')}</label></fieldset>
       {#if can('settings.edit')}<footer class="dialog-footer"><button type="submit" disabled={pending}><Save size={18} />{t(pending ? 'common.saving' : 'settings.save')}</button></footer>{/if}
     </form>
     {#if showDemo && can('products.edit') && can('customers.edit')}

@@ -4,8 +4,7 @@
   import { errorMessage } from '../../lib/errors';
   import { t } from '../../lib/i18n.svelte';
   import { setting } from '../../lib/settings.svelte';
-  import { register } from '../../lib/register.svelte';
-  import { session } from '../../lib/session.svelte';
+  import { drawerSessionId } from '../../lib/register.svelte';
   import { money } from '../../lib/format';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import MoneyInput from '../../lib/ui/MoneyInput.svelte';
@@ -18,7 +17,7 @@
   const uid = $props.id();
   const formId = `${uid}-collect`;
   const decimals = $derived(Number(setting('currency.decimals', '2')));
-  const sessionId = $derived(register.current && register.current.userId === session.user?.userId ? register.current.id : null);
+  const sessionId = $derived(drawerSessionId());
   $effect(() => { if (open) { amount = remaining; method = 'cash'; error = ''; } });
   async function save(event: SubmitEvent) {
     event.preventDefault(); if (pending) return;

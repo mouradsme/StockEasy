@@ -97,5 +97,7 @@
   "onAccountCustomer": "Une vente à terme nécessite un client",
   "inactiveSupplier": "Ce fournisseur est marqué comme ancien. Réactivez-le d'abord.",
   "purchaseNotReceived": "La marchandise de ce bon n'a pas encore été reçue.",
-  "purchaseHasPayments": "Ce bon a déjà des paiements ; il ne peut pas être annulé."
+  "purchaseHasPayments": "Ce bon a déjà des paiements ; il ne peut pas être annulé.",
+  "registerManual": "La caisse automatique est désactivée dans les paramètres.",
+  "printerUnavailable": "L’imprimante ne répond pas. Vérifiez qu’elle est allumée et branchée."
 }

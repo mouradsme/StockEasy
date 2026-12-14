@@ -1,15 +1,14 @@
 <script lang="ts">
   import { t } from '../../lib/i18n.svelte';
   import { setting } from '../../lib/settings.svelte';
-  import { register } from '../../lib/register.svelte';
-  import { session } from '../../lib/session.svelte';
+  import { drawerSessionId } from '../../lib/register.svelte';
   import MoneyInput from '../../lib/ui/MoneyInput.svelte';
   let { amount = $bindable(0), method = $bindable('cash'), fromDrawer = $bindable(true), max, showAmount = true }: {
     amount?: number; method?: string; fromDrawer?: boolean; max: number; showAmount?: boolean;
   } = $props();
   const methods = ['cash', 'transfer', 'cheque', 'card', 'other'];
   const decimals = $derived(Number(setting('currency.decimals', '2')));
-  const drawerOpen = $derived(Boolean(register.current && register.current.userId === session.user?.userId));
+  const drawerOpen = $derived(drawerSessionId() !== null);
 </script>
 
 {#if showAmount}<MoneyInput label={t('supply.amountPaid')} bind:value={amount} {decimals} min={1} {max} />{/if}

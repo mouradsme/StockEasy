@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Save, KeyRound, Sun, Moon, Palette } from 'lucide-svelte';
+  import { Save, KeyRound, Sun, Moon, Palette, TreeDeciduous } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t, languages, locale, setLanguage } from '../lib/i18n.svelte';
@@ -49,7 +49,7 @@
 <div class="page">
   <header class="page-header"><h1>{t('settings.preferences')}</h1></header>
   {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if notice}<p class="alert success" role="status">{t(notice)}</p>{/if}
-  <fieldset disabled={pending}><legend>{t('settings.appearance')}</legend><div class="theme-options">{#each themes as item}<label class="theme-option" class:selected={theme.id === item.id}><input type="radio" name="theme" value={item.id} checked={theme.id === item.id} onchange={() => setTheme(item.id)} />{#if item.id === 'clair'}<Sun size={20} />{:else if item.id === 'nuit'}<Moon size={20} />{:else}<Palette size={20} />{/if}<span>{item.id === 'clair' ? t('settings.themeLight') : item.id === 'nuit' ? t('settings.themeDark') : item.name}</span></label>{/each}</div></fieldset>
+  <fieldset disabled={pending}><legend>{t('settings.appearance')}</legend><div class="theme-options">{#each themes as item}<label class="theme-option" class:selected={theme.id === item.id}><input type="radio" name="theme" value={item.id} checked={theme.id === item.id} onchange={() => setTheme(item.id)} />{#if item.id === 'clair'}<Sun size={20} />{:else if item.id === 'nuit'}<Moon size={20} />{:else if item.id === 'bois'}<TreeDeciduous size={20} />{:else}<Palette size={20} />{/if}<span>{item.id === 'clair' ? t('settings.themeLight') : item.id === 'nuit' ? t('settings.themeDark') : item.id === 'bois' ? t('settings.themeWood') : item.name}</span></label>{/each}</div></fieldset>
   <fieldset><legend>{t('settings.textSize')}</legend><p class="field-help">{t('settings.textSizeHelp')}</p><div class="theme-options">{#each textSizes as size}<label class="theme-option size-option" class:selected={textSize.value === size}><input type="radio" name="text-size" value={size} checked={textSize.value === size} onchange={() => setTextSize(size)} /><span class="sample sample-{size}" aria-hidden="true">Aa</span>{t(`settings.textSize_${size}`)}</label>{/each}</div></fieldset>
   {#if loading}<p role="status">{t('common.loading')}</p>{:else if !ready}<button onclick={() => void load()}>{t('common.retry')}</button>{:else}
     <form onsubmit={saveLanguage}><fieldset disabled={pending}><legend>{t('settings.language')}</legend><div class="toolbar"><label class="field search">{t('common.language')}<select bind:value={language}>{#each languages as item}<option value={item.code}>{item.name}</option>{/each}</select></label><button type="submit" disabled={language === session.user?.language && language === locale.code}><Save size={16} />{t('common.save')}</button></div></fieldset></form>

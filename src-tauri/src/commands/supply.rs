@@ -47,13 +47,14 @@ fn number(connection: &Connection, id: i64) -> Result<String> {
 }
 
 /// Takes cash out of an open register session for a supplier payment.
-fn cash_out(connection: &Connection, session_id: Option<i64>, method: &str, amount: i64, reason: &str, user: &Session) -> Result<()> {
-    let Some(session_id) = session_id else { return Ok(()) };
+/// Returns the session the cash really left (today's automatic one when the till runs by itself).
+fn cash_out(connection: &Connection, session_id: Option<i64>, method: &str, amount: i64, reason: &str, user: &Session) -> Result<Option<i64>> {
+    let Some(session_id) = session_id else { return Ok(None) };
     if method != "cash" { return Err(AppError::invalid("errors.invalid")); }
-    super::registers::owned(connection, session_id, user, true)?;
+    let session_id = super::registers::resolve(connection, session_id, user)?;
     super::registers::cash_available(connection, session_id, amount)?;
     connection.execute("INSERT INTO cash_movements(session_id,kind,amount,reason,user_id,created_at) VALUES(?,'out',?,?,?,?)", params![session_id, amount, reason, user.user_id, common::now()])?;
-    Ok(())
+    Ok(Some(session_id))
 }
 
 fn insert_payment(connection: &Connection, purchase_id: i64, amount: i64, method: &str, note: &str, session_id: Option<i64>, user: &Session) -> Result<()> {
@@ -136,8 +137,8 @@ fn receive(connection: &Connection, payload: &Value, user: &Session) -> Result<V
     connection.execute("UPDATE purchases SET status='received',received_at=? WHERE id=?", params![common::now(), input.id])?;
     if let Some(payment) = input.payment {
         let name: String = connection.query_row("SELECT name FROM suppliers WHERE id=?", [supplier_id], |row| row.get(0))?;
-        cash_out(connection, payment.session_id, &payment.method, payment.amount, &format!("{number} — {name}"), user)?;
-        insert_payment(connection, input.id, payment.amount, &payment.method, &payment.note, payment.session_id, user)?;
+        let session_id = cash_out(connection, payment.session_id, &payment.method, payment.amount, &format!("{number} — {name}"), user)?;
+        insert_payment(connection, input.id, payment.amount, &payment.method, &payment.note, session_id, user)?;
     }
     Ok(json!({ "id": input.id, "number": number, "products": lines.len() }))
 }
@@ -152,7 +153,7 @@ fn pay(connection: &Connection, payload: &Value, user: &Session) -> Result<Value
     if let Some(purchase_id) = input.purchase_id {
         let (_, supplier_id, number, _) = status(connection, purchase_id)?;
         if supplier_id != input.supplier_id { return Err(AppError::invalid("errors.invalid")); }
-        cash_out(connection, session_id, &method, amount, &format!("{} — {name}", number.unwrap_or_default()), user)?;
+        let session_id = cash_out(connection, session_id, &method, amount, &format!("{} — {name}", number.unwrap_or_default()), user)?;
         insert_payment(connection, purchase_id, amount, &method, &note, session_id, user)?;
         return Ok(json!({ "id": purchase_id }));
     }
@@ -161,7 +162,7 @@ fn pay(connection: &Connection, payload: &Value, user: &Session) -> Result<Value
     let open = statement.query_map([input.supplier_id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let owed = open.iter().try_fold(0, |sum, (_, remaining)| money::add(sum, (*remaining).max(0)))?;
     if amount > owed { return Err(AppError::conflict("errors.overpayment")); }
-    cash_out(connection, session_id, &method, amount, &name, user)?;
+    let session_id = cash_out(connection, session_id, &method, amount, &name, user)?;
     let mut left = amount;
     for (purchase_id, remaining) in open {
         if left == 0 { break; }

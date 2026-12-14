@@ -13,7 +13,8 @@
   import { t, translate, locale, languages } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { navigate, router } from '../lib/router.svelte';
-  import { defaultTemplate, serializeTemplate, parseTemplate, sampleData, render, printHtml, presetTemplate, type TemplatePreset } from '../lib/print';
+  import { defaultTemplate, serializeTemplate, parseTemplate, sampleData, render, presetTemplate, type TemplatePreset } from '../lib/print';
+  import { printPage } from '../lib/printPreview.svelte';
   import TemplateBuilder from '../lib/ui/TemplateBuilder.svelte';
   let { id = router.params.id ? Number(router.params.id) : null, duplicate = false, initialKind = 'invoice', preset = null, onsaved = () => navigate('templates'), onclose = () => navigate('templates') }:
     { id?: number | null; duplicate?: boolean; initialKind?: TemplateKind; preset?: TemplatePreset | null; onsaved?: () => void; onclose?: () => void } = $props();
@@ -77,7 +78,7 @@
   async function testPrint() {
     if (printing || pending || !valid) return;
     printing = true; error = '';
-    try { await printHtml(render(parseTemplate(value), preview, language)); }
+    try { await printPage(render(parseTemplate(value), preview, language)); }
     catch (cause) { error = errorMessage(cause); } finally { printing = false; }
   }
   function reset() { if (window.confirm(t('common.unsavedChanges'))) { value = defaults(); saved = false; } }

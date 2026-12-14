@@ -8,6 +8,8 @@ pub mod models;
 mod numbering;
 pub mod permissions;
 pub mod state;
+#[cfg(feature = "desktop")]
+mod printing;
 
 #[cfg(test)]
 mod test_support;
@@ -30,7 +32,7 @@ pub fn run() {
 			app.manage(std::sync::Arc::new(state));
 			Ok(())
 		})
-		.invoke_handler(tauri::generate_handler![execute])
+		.invoke_handler(tauri::generate_handler![execute, printing::list_printers, printing::print_silent])
 		.run(tauri::generate_context!())
 		.expect("errors.desktopStartup");
 }

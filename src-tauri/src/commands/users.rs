@@ -69,6 +69,8 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             let count: i64 = connection.query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))?;
             Ok(json!({ "needsAdmin": count == 0 }))
         }
+        // Names shown in the sign-in dropdown: active accounts only, nothing secret.
+        "list_login_users" => Ok(json!(common::rows(connection, "SELECT username,display_name AS displayName FROM users WHERE active=1 ORDER BY display_name COLLATE NOCASE,username", [])?)),
         "create_first_admin" => {
             let count: i64 = connection.query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))?;
             if count != 0 { return Err(AppError::conflict("errors.alreadySetup")); }

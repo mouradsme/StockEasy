@@ -1,12 +1,12 @@
 <script lang="ts">
   import { date as formatDate, group } from '../lib/format';
   import { onMount } from 'svelte';
-  import { Plus, Pencil, Check, Star, Trash2, Monitor, Unlock, Lock, ArrowLeftRight, FileText, RefreshCw, ChevronLeft, ChevronRight, ArrowLeft, X, Save } from 'lucide-svelte';
+  import { Plus, Pencil, Check, Star, Trash2, Monitor, Unlock, Sparkles, Wallet, Lock, ArrowLeftRight, FileText, RefreshCw, ChevronLeft, ChevronRight, ArrowLeft, X, Save } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { formatError } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import { can, session } from '../lib/session.svelte';
-  import { register, selectRegister, refreshRegister, type Register, type OpenSession } from '../lib/register.svelte';
+  import { register, selectRegister, refreshRegister, autoRegister, type Register, type OpenSession } from '../lib/register.svelte';
   import { loadSettings, setting, settingEnabled } from '../lib/settings.svelte';
   import { fixed } from '../lib/money';
   import RegisterOpenDialog from './RegisterOpenDialog.svelte';
@@ -47,6 +47,8 @@
   let editError = $state('');
   let generation = 0;
   let historyGeneration = 0;
+  const auto = $derived(autoRegister());
+  const canSeeTotals = $derived(can('registers.manage') || (can('registers.operate') && !settingEnabled('registers.blindClose', true)));
   const busy = $derived(loading || pending || register.loading);
   const workstation = $derived(rows.find(item => item.id === register.id));
   const page = $derived(history.slice(offset, offset + limit));
@@ -149,7 +151,20 @@
   {#if error}<p class="alert error" role="alert">{error}</p>{/if}
   {#if notice}<p class="alert success" role="status">{t(notice)}</p>{/if}
   {#if reportId !== null}<RegisterReport sessionId={reportId} />{:else}
-    <div class="toolbar"><Monitor size={18} /><span>{t('registers.selected')}: <strong>{workstation?.name ?? t('registers.noRegister')}</strong></span>{#if register.loading}<span role="status">{t('common.loading')}</span>{:else if register.id !== null}<span class="badge" class:success={!!register.current}>{t(register.current ? 'registers.opened' : 'registers.noSession')}</span>{/if}</div>
+    {#if auto}<section class="auto-till section" aria-label={t('registers.autoTitle')}>
+      <div class="auto-head"><span class="auto-icon"><Sparkles size={22} /></span><div><h2>{t('registers.autoTitle')}</h2><p class="muted">{t('registers.autoHelp')}</p></div></div>
+      {#if register.current}<dl class="auto-facts">
+        <div><dt>{t('registers.autoSince')}</dt><dd>{formatDate(register.current.openedAt)}</dd></div>
+        <div><dt>{t('registers.openingFloat')}</dt><dd>{money(register.current.openingFloat)}</dd></div>
+        <div><dt>{t('print.register')}</dt><dd>{rows.find(item => item.id === register.current?.registerId)?.name ?? ''}</dd></div>
+      </dl>
+      <div class="auto-actions">
+        {#if can('registers.operate')}<button type="button" class="big" disabled={busy} onclick={() => { movingId = register.current!.id; moving = true; }}><Wallet size={20} />{t('registers.autoCashMove')}</button>{/if}
+        {#if canSeeTotals}<button type="button" class="big" disabled={busy} onclick={() => reportId = register.current!.id}><FileText size={20} />{t('registers.autoDetail')}</button>{/if}
+        {#if can('registers.operate')}<button type="button" class="big" disabled={busy} onclick={() => { closingId = register.current!.id; closing = true; }}><Lock size={20} />{t('registers.autoCount')}</button>{/if}
+      </div>
+      <p class="field-help">{t('registers.autoCountHelp')}</p>{:else if !register.loading}<p class="alert error" role="alert">{t('pos.registerAutoFailed')}</p>{/if}
+    </section>{:else}<div class="toolbar"><Monitor size={18} /><span>{t('registers.selected')}: <strong>{workstation?.name ?? t('registers.noRegister')}</strong></span>{#if register.loading}<span role="status">{t('common.loading')}</span>{:else if register.id !== null}<span class="badge" class:success={!!register.current}>{t(register.current ? 'registers.opened' : 'registers.noSession')}</span>{/if}</div>{/if}
     {#if can('registers.manage')}<nav class="tabs" aria-label={t('registers.title')}><button type="button" class:active={tab === 'registers'} aria-pressed={tab === 'registers'} disabled={busy} onclick={() => tab = 'registers'}>{t('registers.title')}</button><button type="button" class:active={tab === 'history'} aria-pressed={tab === 'history'} disabled={busy} onclick={() => { tab = 'history'; void loadHistory(); }}>{t('registers.history')}</button></nav>{/if}
     {#if tab === 'registers'}
       {#if loading}<p role="status">{t('common.loading')}</p>{:else}<div class="table-wrap section"><table><thead><tr><th>{t('registers.name')}</th><th>{t('common.status')}</th><th>{t('registers.session')}</th><th>{t('registers.openedBy')}</th><th>{t('registers.openedAt')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
@@ -159,9 +174,9 @@
           <td>{#if item.openSession}<span class="badge success">{t('registers.opened')} #{item.openSession.id}</span>{:else}{t('registers.noSession')}{/if}</td>
           <td>{item.openSession?.userId ?? t('common.none')}</td><td>{item.openSession?.openedAt ?? t('common.none')}</td>
           <td><div class="actions">
-            <button type="button" class="row-action" title={t('registers.select')} aria-label={`${t('registers.select')} ${item.name}`} disabled={busy || !item.active || item.id === register.id} onclick={() => void choose(item.id)}>{#if item.id === register.id}<Check size={18} />{:else}<Monitor size={18} />{/if}{t('registers.select')}</button>
+            {#if !auto}<button type="button" class="row-action" title={t('registers.select')} aria-label={`${t('registers.select')} ${item.name}`} disabled={busy || !item.active || item.id === register.id} onclick={() => void choose(item.id)}>{#if item.id === register.id}<Check size={18} />{:else}<Monitor size={18} />{/if}{t('registers.select')}</button>{/if}
             {#if can('registers.manage')}<button type="button" class="row-action" title={t('common.edit')} aria-label={`${t('common.edit')} ${item.name}`} disabled={busy} onclick={() => edit(item)}><Pencil size={18} />{t('common.edit')}</button>{#if !item.isDefault}<button type="button" class="row-action" title={t('registers.makeDefault')} aria-label={`${t('registers.makeDefault')} ${item.name}`} disabled={busy || !item.active} onclick={() => void makeDefault(item)}><Star size={18} />{t('registers.makeDefault')}</button><button type="button" class="row-action danger-action danger" title={t('common.delete')} aria-label={`${t('common.delete')} ${item.name}`} disabled={busy || !!item.openSession} onclick={() => void remove(item)}><Trash2 size={18} />{t('common.delete')}</button>{/if}{/if}
-            {#if can('registers.operate') && item.active && !item.openSession}<button type="button" title={t('registers.open')} disabled={busy} onclick={() => { openingId = item.id; opening = true; }}><Unlock size={18} />{t('registers.open')}</button>{/if}
+            {#if can('registers.operate') && item.active && !item.openSession && !auto}<button type="button" title={t('registers.open')} disabled={busy} onclick={() => { openingId = item.id; opening = true; }}><Unlock size={18} />{t('registers.open')}</button>{/if}
             {#if item.openSession && owns(item.openSession)}
               {#if can('registers.operate')}<button type="button" class="row-action" title={t('registers.cashMove')} aria-label={`${t('registers.cashMove')} ${item.name}`} disabled={busy} onclick={() => { movingId = item.openSession!.id; moving = true; }}><ArrowLeftRight size={18} />{t('registers.cashMove')}</button><button type="button" title={t('registers.close')} disabled={busy} onclick={() => { closingId = item.openSession!.id; closing = true; }}><Lock size={18} />{t('registers.close')}</button>{/if}
               {#if (can('registers.manage') || can('registers.operate')) && !settingEnabled('registers.blindClose', true)}<button type="button" class="row-action" title={t('registers.report')} aria-label={`${t('registers.report')} ${item.name}`} disabled={busy} onclick={() => reportId = item.openSession!.id}><FileText size={18} />{t('registers.report')}</button>{/if}
@@ -196,3 +211,16 @@
     <label class="checkbox full"><input type="checkbox" bind:checked={isDefault} disabled={pending || !!rows.find(item => item.id === editId)?.isDefault} onchange={() => { if (isDefault) active = true; }} />{t('registers.defaultHint')}</label>
   </div><footer class="dialog-footer"><button type="button" disabled={pending} onclick={() => editing = false}>{t('common.cancel')}</button><button type="submit" disabled={pending || !can('registers.manage')}><Save size={18} />{t(pending ? 'common.saving' : 'common.save')}</button></footer></form>
 </dialog>
+
+<style>
+  .auto-till { display: grid; gap: 1rem; padding: 1.25rem; border: 2px solid color-mix(in srgb, var(--success) 35%, var(--border)); border-radius: var(--radius-lg); background: var(--success-soft); }
+  .auto-head { display: flex; gap: 1rem; align-items: flex-start; }
+  .auto-head h2 { margin: 0 0 .25rem; font-size: 1.2rem; }
+  .auto-head p { margin: 0; max-width: 60ch; }
+  .auto-icon { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: var(--success); color: var(--surface); flex-shrink: 0; }
+  .auto-facts { display: flex; flex-wrap: wrap; gap: 1.5rem; margin: 0; }
+  .auto-facts dt { color: var(--muted); font-size: .88rem; }
+  .auto-facts dd { margin: .15rem 0 0; font-weight: 700; font-size: 1.1rem; }
+  .auto-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .auto-till .field-help { margin: 0; }
+</style>

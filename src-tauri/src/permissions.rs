@@ -24,7 +24,7 @@ pub fn user(session: Option<&Session>) -> Result<&Session> {
 
 pub fn authorize(connection: &Connection, command: &str, payload: &Value, session: Option<&Session>) -> Result<()> {
     let need = match command {
-        "setup_status" | "create_first_admin" | "login" | "session" => return Ok(()),
+        "setup_status" | "list_login_users" | "create_first_admin" | "login" | "session" => return Ok(()),
         "logout" | "change_own_password" | "set_own_language" | "get_settings" | "list_categories" | "list_price_levels"
         | "search_products" | "lookup_barcode" | "list_customers" | "get_customer" | "list_registers" | "register_current" | "list_templates" => "",
         "list_users" | "save_user" | "list_roles" | "save_role" | "delete_role" => "users.manage",
@@ -78,6 +78,10 @@ pub fn authorize(connection: &Connection, command: &str, payload: &Value, sessio
             return if has(session, "documents.view") || has(session, "customers.debts") { Ok(()) } else { Err(AppError::denied("documents.view")) };
         }
         "save_debt" | "settle_debt" | "delete_debt" => "customers.debts",
+        "register_ensure" => {
+            let session = user(session)?;
+            return if has(session, "pos.sell") || has(session, "registers.operate") { Ok(()) } else { Err(AppError::denied("pos.sell")) };
+        }
         "register_open" | "register_close" | "cash_move" => "registers.operate",
         "register_report" => {
             let session = user(session)?;

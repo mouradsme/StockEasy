@@ -1,6 +1,7 @@
 <script lang="ts">
   import { group } from '../lib/format';
-  import { Plus, Trash2, Check, CalendarClock } from 'lucide-svelte';
+  import { untrack } from 'svelte';
+  import { Plus, Trash2, Check, CalendarClock, UserRound, UserPlus, Users } from 'lucide-svelte';
   import { can } from '../lib/session.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
   import MoneyInput from '../lib/ui/MoneyInput.svelte';
@@ -11,8 +12,9 @@
   import { setting } from '../lib/settings.svelte';
   import type { CartLine } from '../lib/pos/cart';
   export interface SaleResult { id:number; number:string; change:number }
-  let { open = $bindable(false), total, lines, discount, sessionId, priceLevelId, customerId, oncomplete }: {
-    open?:boolean; total:number; lines:CartLine[]; discount:number; sessionId:number; priceLevelId:number; customerId:number|null; oncomplete:(result:SaleResult)=>void;
+  let { open = $bindable(false), total, lines, discount, sessionId, priceLevelId, customerId, customerName = null, onpickcustomer, onnewcustomer, oncomplete }: {
+    open?:boolean; total:number; lines:CartLine[]; discount:number; sessionId:number; priceLevelId:number; customerId:number|null; customerName?:string|null;
+    onpickcustomer?:()=>void; onnewcustomer?:()=>void; oncomplete:(result:SaleResult)=>void;
   } = $props();
   let payments = $state([{ method:'cash', amount:0 }]);
   let busy = $state(false);
@@ -29,7 +31,16 @@
       return { tendered, invalid:noncash > total || payments.some(payment => payment.amount < 0) };
     } catch { return { tendered:0, invalid:true }; }
   });
-  $effect(() => { if (open) { payments = [{ method:'cash', amount:total }]; onAccount = false; dueDate = inDays(30); error = ''; } });
+  let shownTotal = 0;
+  $effect(() => { if (open) { payments = [{ method:'cash', amount:untrack(() => total) }]; shownTotal = untrack(() => total); onAccount = false; dueDate = inDays(30); error = ''; } });
+  // Choosing a customer can change the price level, hence the total: follow it if the amount was not typed by hand.
+  $effect(() => {
+    const next = total;
+    untrack(() => {
+      if (open && payments.length === 1 && payments[0].amount === (onAccount ? 0 : shownTotal) && !onAccount) payments[0].amount = next;
+      shownTotal = next;
+    });
+  });
   const canTerm = $derived(can('pos.on_account'));
   const owed = $derived(Math.max(0, total - amounts.tendered));
   const ready = $derived(!amounts.invalid && (onAccount ? customerId !== null && (!dueDate || dueDate >= today()) : amounts.tendered >= total));
@@ -50,13 +61,20 @@
 <Dialog bind:open title={t('pos.payment')} {busy}>
   <form onsubmit={submit}>
     <div class="receipt-total"><span>{t('pos.total')}</span><span>{group(fixed(total,decimals))} {setting('currency.symbol','DA')}</span></div>
+    {#if onpickcustomer}<div class="customer-box" class:needed={onAccount && customerId === null}>
+      <span class="who"><UserRound size={20}/><span><small>{t('pos.customer')}</small><strong>{customerName ?? t('pos.walkIn')}</strong></span></span>
+      <div class="who-actions">
+        <button type="button" disabled={busy} onclick={onpickcustomer}><Users size={18}/>{t(customerId === null ? 'pos.chooseCustomer' : 'pos.changeCustomer')}</button>
+        {#if onnewcustomer && can('customers.edit')}<button type="button" disabled={busy} onclick={onnewcustomer}><UserPlus size={18}/>{t('customers.new')}</button>{/if}
+      </div>
+    </div>{/if}
     {#if canTerm}
       <div class="segmented term" role="radiogroup" aria-label={t('pos.paymentMode')}>
         <button type="button" role="radio" aria-checked={!onAccount} disabled={busy} onclick={() => toggleTerm(false)}>{t('pos.payNow')}</button>
         <button type="button" role="radio" aria-checked={onAccount} disabled={busy} onclick={() => toggleTerm(true)}><CalendarClock size={16}/>{t('pos.onAccount')}</button>
       </div>
       {#if onAccount}
-        {#if customerId === null}<p class="alert warning" role="alert">{t('pos.onAccountNeedsCustomer')}</p>{/if}
+        {#if customerId === null}<p class="alert warning" role="alert">{t(onpickcustomer ? 'pos.onAccountPickCustomer' : 'pos.onAccountNeedsCustomer')}</p>{/if}
         <p class="field-help">{t('pos.onAccountHint')}</p>
         <label class="field">{t('pos.dueDate')}<input type="date" bind:value={dueDate} min={today()} disabled={busy}/></label>
       {/if}
@@ -84,4 +102,10 @@
   .term { display:flex; width:100%; margin-block:.75rem; }
   .term button { flex:1; }
   .owed { color:var(--warning); }
+  .customer-box { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; justify-content:space-between; padding:.75rem; margin-block:.5rem; border:1px solid var(--border); border-radius:var(--radius); background:var(--surface-alt); }
+  .customer-box.needed { border:2px solid var(--warning); background:var(--warning-soft); }
+  .who { display:flex; gap:.6rem; align-items:center; }
+  .who small { display:block; color:var(--muted); }
+  .who strong { font-size:1.05rem; }
+  .who-actions { display:flex; gap:.5rem; flex-wrap:wrap; }
 </style>

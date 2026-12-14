@@ -14,7 +14,7 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-build"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:webview2-com", "dep:windows"]
 
 [dependencies]
 argon2 = "0.5"
@@ -27,3 +27,8 @@ tauri = { version = "2", optional = true , features = [] }
 
 [build-dependencies]
 tauri-build = { version = "2", optional = true , features = [] }
+
+# Silent printing through WebView2 and the list of Windows printers (desktop app only).
+[target.'cfg(windows)'.dependencies]
+webview2-com = { version = "0.39", optional = true }
+windows = { version = "0.62", optional = true, features = ["Win32_Foundation", "Win32_Graphics_Printing"] }

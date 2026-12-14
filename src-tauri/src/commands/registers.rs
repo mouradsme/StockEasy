@@ -9,9 +9,47 @@ pub fn current(connection: &Connection, register_id: i64) -> Result<Option<OpenS
 
 pub fn owned(connection: &Connection, session_id: i64, user: &Session, must_be_open: bool) -> Result<()> {
     let (owner, closed): (i64, Option<String>) = connection.query_row("SELECT user_id,closed_at FROM register_sessions WHERE id=?", [session_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    if owner != user.user_id && !permissions::has(user, "registers.manage") { return Err(AppError::denied("registers.manage")); }
+    if owner != user.user_id && !auto(connection)? && !permissions::has(user, "registers.manage") { return Err(AppError::denied("registers.manage")); }
     if must_be_open && closed.is_some() { return Err(AppError::conflict("errors.registerClosed")); }
     Ok(())
+}
+
+/// Automatic till: the drawer is shared and the app opens and closes it by itself.
+pub fn auto(connection: &Connection) -> Result<bool> { super::settings::flag(connection, "registers.auto") }
+
+/// Returns today's open session of the default till, creating the till, closing yesterday's session
+/// (counted = expected, carried over as today's float) and opening today's one as needed.
+pub fn ensure(connection: &Connection, user: &Session) -> Result<i64> {
+    let register_id: i64 = match connection.query_row("SELECT id FROM registers WHERE active=1 ORDER BY is_default DESC,id LIMIT 1", [], |row| row.get(0)).optional()? {
+        Some(id) => id,
+        None => {
+            let first: bool = connection.query_row("SELECT NOT EXISTS(SELECT 1 FROM registers WHERE is_default=1)", [], |row| row.get(0))?;
+            let mut name = String::from("Caisse");
+            let mut index = 1;
+            while connection.query_row("SELECT EXISTS(SELECT 1 FROM registers WHERE name=?)", [&name], |row| row.get::<_, bool>(0))? { index += 1; name = format!("Caisse {index}"); }
+            connection.execute("INSERT INTO registers(name,active,is_default) VALUES(?,1,?)", params![name, first])?;
+            connection.last_insert_rowid()
+        }
+    };
+    let today = common::today();
+    let float = match current(connection, register_id)? {
+        Some(open) if open.opened_at.get(..10) == Some(today.as_str()) => return Ok(open.id),
+        Some(open) => {
+            let expected = expected(connection, open.id)?;
+            connection.execute("UPDATE register_sessions SET closed_at=?,closed_by=?,expected_cash=?,counted_cash=?,difference=0,note='auto' WHERE id=? AND closed_at IS NULL", params![common::now(), user.user_id, expected, expected, open.id])?;
+            expected.max(0)
+        }
+        None => connection.query_row("SELECT COALESCE(counted_cash,expected_cash,0) FROM register_sessions WHERE register_id=? ORDER BY id DESC LIMIT 1", [register_id], |row| row.get::<_, i64>(0)).optional()?.unwrap_or(0).max(0),
+    };
+    connection.execute("INSERT INTO register_sessions(register_id,user_id,opening_float,opened_at) VALUES(?,?,?,?)", params![register_id, user.user_id, float, common::now()])?;
+    Ok(connection.last_insert_rowid())
+}
+
+/// The session money should go to: today's automatic session, or the given one once checked.
+pub fn resolve(connection: &Connection, session_id: i64, user: &Session) -> Result<i64> {
+    if auto(connection)? { return ensure(connection, user); }
+    owned(connection, session_id, user, true)?;
+    Ok(session_id)
 }
 
 pub fn expected(connection: &Connection, session_id: i64) -> Result<i64> {
@@ -50,6 +88,12 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, user: &Se
             let mut registers = statement.query_map([], |row| Ok(Register { id: row.get(0)?, name: row.get(1)?, active: row.get(2)?, is_default: row.get(3)?, open_session: None }))?.collect::<rusqlite::Result<Vec<_>>>()?;
             for register in &mut registers { register.open_session = current(connection, register.id)?; }
             common::encode(registers)
+        }
+        "register_ensure" => {
+            if !auto(connection)? { return Err(AppError::conflict("errors.registerManual")); }
+            let id = ensure(connection, user)?;
+            let register_id: i64 = connection.query_row("SELECT register_id FROM register_sessions WHERE id=?", [id], |row| row.get(0))?;
+            common::encode(current(connection, register_id)?)
         }
         "register_current" => {
             #[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct Input { register_id: i64 }
@@ -96,8 +140,8 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, user: &Se
         }
         "cash_move" => {
             #[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct Input { session_id: i64, kind: String, amount: i64, reason: String }
-            let input: Input = common::decode(payload)?;
-            owned(connection, input.session_id, user, true)?;
+            let mut input: Input = common::decode(payload)?;
+            input.session_id = resolve(connection, input.session_id, user)?;
             money::positive(input.amount)?;
             common::text(&input.reason, 2000)?;
             if input.kind != "in" && input.kind != "out" { return Err(AppError::invalid("errors.invalid")); }

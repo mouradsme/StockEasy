@@ -1,4 +1,6 @@
 import { execute } from './api';
+import { settingEnabled } from './settings.svelte';
+import { session } from './session.svelte';
 
 export interface OpenSession {
   id: number;
@@ -19,6 +21,14 @@ export async function refreshRegister(): Promise<void> {
   register.current = null;
   register.loading = true;
   try {
+    if (autoRegister()) {
+      // Automatic till: the app opens (and rolls over) today's shared session by itself.
+      const current = await execute<OpenSession | null>('register_ensure').catch(() => null);
+      if (request !== revision) return;
+      register.current = current;
+      if (current) register.id = current.registerId;
+      return;
+    }
     if (register.id === null) {
       const fallback = (await execute<Register[]>('list_registers')).find(item => item.isDefault && item.active);
       if (request !== revision) return;
@@ -46,4 +56,13 @@ export function initRegister(): void {
     const saved = Number(localStorage.getItem('stockeasy.register'));
     register.id = Number.isSafeInteger(saved) && saved > 0 ? saved : null;
   } catch { register.id = null; }
+}
+
+/** True when the till runs by itself (no manual opening or closing). */
+export function autoRegister(): boolean { return settingEnabled('registers.auto', true); }
+
+/** The session money can go to from this screen: today's automatic one, or the cashier's own open session. */
+export function drawerSessionId(): number | null {
+  if (!register.current) return null;
+  return autoRegister() || register.current.userId === session.user?.userId ? register.current.id : null;
 }

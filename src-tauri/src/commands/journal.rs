@@ -14,7 +14,7 @@ fn journal(connection: &Connection, input: Input) -> Result<Value> {
         for kind in kinds { if !["ticket", "delivery", "invoice", "credit"].contains(&kind.as_str()) { return Err(AppError::invalid("errors.invalidKind")); } }
     }
     let rows = common::rows(connection,
-        "SELECT d.id,d.kind,d.number,d.date,d.customer_id AS customerId,c.name AS customerName,d.user_id AS userId,d.total_ht AS totalHt,d.total_tax AS totalTax,d.total_ttc AS totalTtc FROM documents d LEFT JOIN customers c ON c.id=d.customer_id WHERE d.status='validated' AND d.kind IN ('ticket','delivery','invoice','credit') AND d.date>=?1 AND d.date<=?2 AND (?3 IS NULL OR d.user_id=?3) AND NOT(d.kind='invoice' AND d.source_document_id IS NOT NULL) ORDER BY d.date,d.id",
+        "SELECT d.id,d.kind,d.number,d.date,d.customer_id AS customerId,c.name AS customerName,d.user_id AS userId,u.display_name AS userName,d.total_ht AS totalHt,d.total_tax AS totalTax,d.total_ttc AS totalTtc FROM documents d LEFT JOIN customers c ON c.id=d.customer_id LEFT JOIN users u ON u.id=d.user_id WHERE d.status='validated' AND d.kind IN ('ticket','delivery','invoice','credit') AND d.date>=?1 AND d.date<=?2 AND (?3 IS NULL OR d.user_id=?3) AND NOT(d.kind='invoice' AND d.source_document_id IS NOT NULL) ORDER BY d.date,d.id",
         params![input.from, input.to, input.user_id])?;
     let mut selected = Vec::new();
     let mut ht = 0; let mut tax = 0; let mut ttc = 0;
@@ -35,7 +35,8 @@ fn journal(connection: &Connection, input: Input) -> Result<Value> {
         row["paid"] = json!(super::documents::paid(connection, row["id"].as_i64().ok_or_else(AppError::internal)?)?);
         selected.push(row);
     }
-    Ok(json!({ "summary": { "count": selected.len(), "totalHt": ht, "totalTax": tax, "totalTtc": ttc, "sales": sales, "refunds": refunds, "byKind": by_kind }, "rows": selected }))
+    let payments = common::rows(connection, "SELECT method,COALESCE(SUM(amount),0) AS amount FROM payments WHERE substr(created_at,1,10)>=?1 AND substr(created_at,1,10)<=?2 GROUP BY method ORDER BY method", params![input.from, input.to])?;
+    Ok(json!({ "summary": { "count": selected.len(), "totalHt": ht, "totalTax": tax, "totalTtc": ttc, "sales": sales, "refunds": refunds, "byKind": by_kind, "payments": payments }, "rows": selected }))
 }
 
 pub fn handle(connection: &Connection, command: &str, payload: &Value) -> Result<Value> {

@@ -84,3 +84,8 @@ a { color: var(--primary); text-underline-offset: 3px; }
 .spacer { flex: 1; }
 .divider { border: 0; border-top: 1px solid var(--border); margin: 1rem 0; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+/* Arabic interface: Alexandria, with Cairo as fallback (whatever the theme). */
+:root[lang='ar'][data-theme] {
+  --font-body: 'Alexandria Variable', 'Cairo Variable', 'Segoe UI', sans-serif;
+  --font-heading: 'Alexandria Variable', 'Cairo Variable', 'Segoe UI', sans-serif;
+}

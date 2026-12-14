@@ -23,6 +23,11 @@
     { id?: number | null; embedded?: boolean; onsaved?: () => void; onclose?: () => void } = $props();
   const editorId = $props.id();
   let product = $state<Omit<Product, 'id' | 'stockQty'>>({ sku: '', name: '', unit: '', taxRate: 0, cost: 0, minStock: 0, active: true, categoryId: null, supplierId: null, prices: [], barcodes: [] });
+  let useBarcodes = $state(false);
+  let defaultTax = $state(0);
+  let generalMinimum = $state(0);
+  // A new product only asks for the essentials; reference, VAT, minimum and supplier come from the settings and can be changed when editing.
+  const creating = $derived(id === null);
   let suppliers = $state<{ id: number; name: string }[]>([]);
   let levels = $state<PriceLevel[]>([]);
   let categories = $state<Category[]>([]);
@@ -46,9 +51,15 @@
       ]);
       if (!alive) return;
       decimals = Number(settings['currency.decimals'] ?? '2');
+      useBarcodes = settings['products.useBarcodes'] === '1';
+      defaultTax = Number(settings['products.defaultTax'] ?? '0');
+      generalMinimum = Number(settings['stock.lowThreshold'] ?? '0');
       categories = nextCategories; levels = nextLevels; suppliers = supplierList.rows;
       if (existing) product = existing;
-      else if (can('prices.edit')) product.prices = levels.map(level => ({ priceLevelId: level.id, price: 0 }));
+      else {
+        product.taxRate = Number.isSafeInteger(defaultTax) && defaultTax >= 0 && defaultTax <= 10000 ? defaultTax : 0;
+        if (can('prices.edit')) product.prices = levels.map(level => ({ priceLevelId: level.id, price: 0 }));
+      }
       ready = true;
     } catch (cause) { if (alive) error = errorMessage(cause); }
     finally { if (alive) loading = false; }
@@ -74,18 +85,20 @@
     <form onsubmit={save}>
       <fieldset disabled={pending || !can('products.edit')}>
         <div class="form-grid">
-          <label class="field">{t('products.sku')}<input bind:value={product.sku} required maxlength={100} /></label>
+          {#if !creating}<div class="field"><label for={`${editorId}-sku`}>{t('products.sku')}</label><input id={`${editorId}-sku`} bind:value={product.sku} maxlength={100} placeholder={t('products.skuAuto')} aria-describedby={`${editorId}-sku-help`} /><span id={`${editorId}-sku-help`} class="field-help">{t('products.skuHelp')}</span></div>{/if}
           <label class="field">{t('products.name')}<input bind:value={product.name} required maxlength={300} /></label>
           <label class="field">{t('products.unit')}<input bind:value={product.unit} required maxlength={32} list={`${editorId}-units`} /></label>
           <datalist id={`${editorId}-units`}><option value={t('products.unitPiece')}></option><option value={t('products.unitKg')}></option><option value={t('products.unitLitre')}></option></datalist>
           <label class="field">{t('products.category')}<select bind:value={product.categoryId}><option value={null}>{t('common.none')}</option>{#each categories as category}<option value={category.id}>{category.name}</option>{/each}</select></label>
-          {#if suppliers.length}<label class="field">{t('products.supplier')}<select bind:value={product.supplierId}><option value={null}>{t('common.none')}</option>{#each suppliers as supplier}<option value={supplier.id}>{supplier.name}</option>{/each}</select></label>{/if}
+          {#if suppliers.length && !creating}<label class="field">{t('products.supplier')}<select bind:value={product.supplierId}><option value={null}>{t('common.none')}</option>{#each suppliers as supplier}<option value={supplier.id}>{supplier.name}</option>{/each}</select></label>{/if}
           <label class="field" for={`${editorId}-cost`}>{t('products.cost')}<MoneyInput id={`${editorId}-cost`} bind:value={product.cost} {decimals} min={0} required /></label>
-          <label class="field" for={`${editorId}-tax`}>{t('products.tax')}<MoneyInput id={`${editorId}-tax`} bind:value={product.taxRate} min={0} max={10000} required /></label>
+          {#if !creating}<label class="field" for={`${editorId}-tax`}>{t('products.tax')}<MoneyInput id={`${editorId}-tax`} bind:value={product.taxRate} min={0} max={10000} required /></label>
           <label class="field" for={`${editorId}-minimum`}>{t('products.minStock')}<QtyInput id={`${editorId}-minimum`} bind:value={product.minStock} min={0} required /></label>
+          {/if}
           {#if id === null && can('stock.adjust')}<label class="field" for={`${editorId}-initial`}>{t('products.initialStock')}<QtyInput id={`${editorId}-initial`} bind:value={initialStock} min={0} required /></label>{/if}
-          <label class="checkbox"><input type="checkbox" bind:checked={product.active} />{t('products.active')}</label>
+          {#if !creating}<label class="checkbox"><input type="checkbox" bind:checked={product.active} />{t('products.active')}</label>{/if}
         </div>
+        {#if creating}<p class="field-help">{t('products.newDefaults', { tax: (defaultTax / 100).toLocaleString(), minimum: generalMinimum / 1000 })}</p>{/if}
       </fieldset>
       <fieldset disabled={pending || !can('products.edit') || !can('prices.edit')}>
         <legend>{t('products.prices')}</legend>
@@ -95,11 +108,11 @@
           {:else if can('products.edit') && can('prices.edit')}<button type="button" onclick={() => product.prices = [...product.prices, { priceLevelId: level.id, price: 0 }]}><Plus size={16} />{level.name}</button>{/if}
         {/each}</div>
       </fieldset>
-      <fieldset disabled={pending || !can('products.edit')}>
+      {#if useBarcodes || product.barcodes.length}<fieldset disabled={pending || !can('products.edit')}>
         <legend>{t('products.barcodes')}</legend>
         {#each product.barcodes as _, index}<div class="toolbar"><input aria-label={t('products.barcode')} bind:value={product.barcodes[index]} required maxlength={200} />{#if can('products.edit')}<button type="button" class="row-action danger-action danger" title={t('common.delete')} aria-label={t('common.delete')} onclick={() => product.barcodes = product.barcodes.filter((_, position) => position !== index)}><Trash2 size={16} />{t('common.delete')}</button>{/if}</div>{/each}
         {#if can('products.edit')}<button type="button" disabled={product.barcodes.length >= 100} onclick={() => product.barcodes = [...product.barcodes, '']}><Plus size={16} />{t('products.addBarcode')}</button>{/if}
-      </fieldset>
+      </fieldset>{/if}
       <footer class="dialog-footer"><button type="button" disabled={pending} onclick={onclose}>{t('common.cancel')}</button>{#if can('products.edit')}<button type="submit" disabled={pending || saved}><Save size={16} />{t(pending ? 'common.saving' : 'common.save')}</button>{/if}</footer>
     </form>
   {/if}

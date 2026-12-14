@@ -11,6 +11,7 @@
   import Setup from './screens/Setup.svelte';
   import Login from './screens/Login.svelte';
   import Shell from './screens/Shell.svelte';
+  import PrintPreview from './screens/PrintPreview.svelte';
 
   let loading = $state(true);
   let needsAdmin = $state(false);
@@ -21,7 +22,7 @@
     try {
       const status = await execute<{ needsAdmin: boolean }>('setup_status');
       needsAdmin = status.needsAdmin;
-      if (!needsAdmin && await loadSession()) await Promise.all([loadSettings(), refreshRegister()]);
+      if (!needsAdmin && await loadSession()) { await loadSettings(); await refreshRegister(); }
     } catch (cause) { error = errorMessage(cause); }
     finally { loading = false; }
   }
@@ -35,6 +36,7 @@
   <div class="auth-layout"><div class="auth-form"><Store size={36}/><h1>{t('common.appName')}</h1><p class="alert error" role="alert">{error}</p><button onclick={startup}><RefreshCw size={18}/>{t('common.retry')}</button>{#if !isDesktop}<code>npm run tauri dev</code>{/if}</div></div>
 {:else if session.user}
   <Shell/>
+  <PrintPreview/>
 {:else}
   <div class="auth-layout">
     <div class="auth-form">

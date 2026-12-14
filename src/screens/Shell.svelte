@@ -60,7 +60,7 @@
   const navPage = $derived(page === 'customer' ? 'customers' : page === 'supplier' ? 'supply' : page);
   async function initialize() {
     loading = true; error = '';
-    try { await Promise.all([loadSettings(), refreshRegister()]); }
+    try { await loadSettings(); await refreshRegister(); }
     catch (cause) { error = errorMessage(cause); }
     finally { loading = false; }
   }

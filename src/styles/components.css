@@ -242,3 +242,57 @@ html:root[data-text-size='large'] .sidebar nav button, html:root[data-text-size=
 .row-action { min-height: calc(var(--control-height) - 4px); padding: .3rem .7rem; font-size: .92rem; white-space: nowrap; }
 .danger-action { color: var(--danger); }
 .danger-action:hover:not(:disabled) { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+
+/* Pills: one tap filters. Large, wrapped (never hidden behind a scroll), selected state shown by colour + weight. */
+.pill-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .25rem; }
+.pill-row + .pill-row { margin-top: .5rem; }
+.pill-label { color: var(--muted); font-weight: 650; margin-inline-end: .25rem; }
+.pill { min-height: var(--control-height); padding: .35rem 1.05rem; border-radius: 999px; background: var(--surface); font-weight: 600; box-shadow: none; }
+.pill[aria-pressed='true'] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.pill[aria-pressed='true']:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); color: var(--on-primary); }
+.pill-note { font-weight: 500; opacity: .85; }
+
+/* ---------- Status cards & tones (stock, movements). Colour always comes with an icon and words. ---------- */
+.tone-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.tone-card { justify-content: flex-start; gap: 1rem; padding: 1rem 1.25rem; min-height: 5.25rem; text-align: start; border-width: 2px; border-radius: calc(var(--radius) + 4px); }
+.tone-card .tone-icon { display: grid; place-items: center; width: 2.9rem; height: 2.9rem; border-radius: 50%; color: var(--surface); flex-shrink: 0; }
+.tone-card .tone-text { display: grid; gap: .1rem; color: var(--text); font-weight: 600; }
+.tone-card .tone-text strong { font-size: 1.55rem; line-height: 1.2; }
+.tone-card .tone-text small { color: var(--muted); font-weight: 500; }
+.tone-card.success { border-color: color-mix(in srgb, var(--success) 35%, var(--border)); background: var(--success-soft); }
+.tone-card.warning { border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); background: var(--warning-soft); }
+.tone-card.danger { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); background: var(--danger-soft); }
+.tone-card.success .tone-icon { background: var(--success); } .tone-card.success strong { color: var(--success); }
+.tone-card.warning .tone-icon { background: var(--warning); } .tone-card.warning strong { color: var(--warning); }
+.tone-card.danger .tone-icon { background: var(--danger); } .tone-card.danger strong { color: var(--danger); }
+.tone-card[aria-pressed='true'].success { border-color: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 25%, transparent); }
+.tone-card[aria-pressed='true'].warning { border-color: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 25%, transparent); }
+.tone-card[aria-pressed='true'].danger { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent); }
+.tone-pill { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .75rem; border-radius: 999px; font-weight: 600; white-space: nowrap; }
+.tone-pill strong { font-size: 1.05rem; }
+.tone-pill.success { background: var(--success-soft); color: var(--success); }
+.tone-pill.warning { background: var(--warning-soft); color: var(--warning); }
+.tone-pill.danger { background: var(--danger-soft); color: var(--danger); }
+.tone-pill.neutral { background: var(--surface-alt); color: var(--text); }
+tr.bar-success td:first-child { box-shadow: inset 4px 0 0 var(--success); }
+tr.bar-warning td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
+tr.bar-danger td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
+.filter-note { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin: 0 0 .75rem; font-weight: 650; }
+.sub-line { display: block; color: var(--muted); font-size: .88rem; font-weight: 500; margin-top: .15rem; }
+
+/* ---------- POS tariffs: one colour per price level, shown in the header bar, the cart and the prices. ---------- */
+.tariff-0 { --tariff: var(--primary); }
+.tariff-1 { --tariff: #1f5fa8; }
+.tariff-2 { --tariff: #7b3fa0; }
+.tariff-3 { --tariff: #0f766e; }
+.tariff-4 { --tariff: #b4471b; }
+.tariff-5 { --tariff: #4a5568; }
+.tariff-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .7rem .9rem; margin-bottom: 1rem; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--tariff) 12%, var(--surface)); border: 2px solid color-mix(in srgb, var(--tariff) 45%, var(--border)); }
+.tariff-title { display: inline-flex; align-items: center; gap: .4rem; font-weight: 700; margin-inline-end: .4rem; }
+.tariff-bar .tariff { min-height: 44px; padding-inline: 1.1rem; border-radius: 999px; border: 2px solid var(--tariff); background: var(--surface); color: var(--tariff); font-weight: 700; font-size: 1rem; gap: .35rem; }
+.tariff-bar .tariff[aria-pressed='true'] { background: var(--tariff); color: var(--on-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tariff) 30%, transparent); }
+.tariff-bar .tariff[aria-pressed='true'] .pill-note { color: inherit; }
+.pos-page .pos-receipt { border-top: 4px solid var(--tariff); }
+.pos-page .product-tile .price { color: var(--tariff); }
+.pos-page .pay { background: var(--tariff); border-color: var(--tariff); color: var(--on-primary); }
+.tariff-badge { margin-inline-start: .5rem; padding: .15rem .6rem; border-radius: 999px; background: var(--tariff); color: var(--on-primary); font-size: .85rem; font-weight: 700; }

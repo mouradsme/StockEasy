@@ -1,0 +1,38 @@
+:root[data-theme='bois'] {
+  --bg: #f3ebdf;
+  --surface: #fffcf7;
+  --surface-alt: #f8f0e4;
+  --text: #2b1c10;
+  --muted: #6a5441;
+  --border: #e0cfb8;
+  --primary: #7a4a22;
+  --primary-hover: #5e3818;
+  --primary-soft: #f3e3cf;
+  --on-primary: #ffffff;
+  --danger: #a7302b;
+  --danger-soft: #fbe8e3;
+  --warning: #a05800;
+  --warning-soft: #fdefd3;
+  --success: #2e6a2c;
+  --success-soft: #e5f1de;
+  --focus: #a5652a;
+  --overlay: rgb(43 28 16 / 50%);
+  --shadow: 0 12px 32px -8px rgb(66 40 18 / 18%), 0 2px 6px rgb(66 40 18 / 6%);
+  --shadow-sm: 0 1px 2px rgb(66 40 18 / 6%), 0 1px 1px rgb(66 40 18 / 4%);
+  --sidebar-bg: #3b2415;
+  --sidebar-text: #f5e8d7;
+  --sidebar-muted: #c8ac8c;
+  --sidebar-hover: #4b2f1d;
+  --sidebar-active-bg: #603d24;
+  --sidebar-active-text: #f7cd8f;
+  --sidebar-border: #4e3221;
+  --canvas: #eadcc8;
+  --canvas-dot: #d5c0a4;
+  --font-body: 'IBM Plex Sans Variable', 'Segoe UI', sans-serif;
+  --font-heading: 'Manrope Variable', 'IBM Plex Sans Variable', sans-serif;
+  --radius: 7px;
+  --radius-lg: 11px;
+  --sidebar-width: 232px;
+  --control-height: 36px;
+  color-scheme: light;
+}

@@ -20,6 +20,8 @@ fn setup() -> State {
     let state = State::memory().unwrap();
     call(&state, "create_first_admin", setup_payload());
     login(&state, "admin");
+    // Most tests exercise the manual till; the automatic one has its own test.
+    call(&state, "save_settings", json!({ "values": { "registers.auto": "0" } }));
     state
 }
 
@@ -672,4 +674,91 @@ fn purchases_receive_stock_update_cost_and_track_supplier_balance() {
     ledger(&state);
     add_cashier(&state, "cashier"); login(&state, "cashier");
     fail(&state, "save_supplier", json!({"name":"X"}), "supply.edit");
+}
+
+#[test]
+fn blank_references_are_generated_and_barcodes_are_off_by_default() {
+    let state = setup();
+    product(&state, "P00002", 100, 0);
+    let blank = |sku: &str, name: &str| { let mut input = product_input(sku, 100, 0); input["name"] = json!(name); input["barcodes"] = json!([]); input };
+    let first = call(&state, "save_product", blank("", "First"))["id"].as_i64().unwrap();
+    let second = call(&state, "save_product", blank("  ", "Second"))["id"].as_i64().unwrap();
+    assert_eq!(call(&state, "get_product", json!({"id": first}))["sku"], "P00003");
+    assert_eq!(call(&state, "get_product", json!({"id": second}))["sku"], "P00004");
+    let mut edit = blank("", "First renamed"); edit["id"] = json!(first); edit["initialStock"] = json!(null);
+    call(&state, "save_product", edit);
+    assert_eq!(call(&state, "get_product", json!({"id": first}))["sku"], "P00003");
+    assert_eq!(call(&state, "get_settings", json!({}))["products.useBarcodes"], "0");
+    call(&state, "save_settings", json!({"values": {"products.useBarcodes": "1"}}));
+    fail(&state, "save_settings", json!({"values": {"products.useBarcodes": "yes"}}), "errors.invalidSetting");
+}
+
+#[test]
+fn stock_lists_filter_by_category_status_and_direction() {
+    let state = setup();
+    let drinks = call(&state, "save_category", json!({"name": "Drinks"}))["id"].as_i64().unwrap();
+    let mut water = product_input("WAT", 100, 5000); water["categoryId"] = json!(drinks); water["minStock"] = json!(2000);
+    let water = call(&state, "save_product", water)["id"].as_i64().unwrap();
+    let mut juice = product_input("JUI", 100, 1000); juice["categoryId"] = json!(drinks); juice["minStock"] = json!(2000);
+    call(&state, "save_product", juice);
+    let mut soap = product_input("SOA", 100, 0); soap["minStock"] = json!(1000);
+    call(&state, "save_product", soap);
+    let all = call(&state, "stock_list", json!({}));
+    assert_eq!(all["counts"], json!({"ok": 1, "low": 1, "out": 1}));
+    assert_eq!(call(&state, "stock_list", json!({"categoryId": drinks}))["total"], 2);
+    assert_eq!(call(&state, "stock_list", json!({"status": "out"}))["rows"][0]["sku"], "SOA");
+    assert_eq!(call(&state, "stock_list", json!({"status": "low", "categoryId": drinks}))["rows"][0]["sku"], "JUI");
+    assert_eq!(call(&state, "stock_list", json!({"lowOnly": true}))["total"], 2);
+    assert_eq!(call(&state, "stock_list", json!({"categoryId": drinks}))["rows"][0]["categoryName"], "Drinks");
+    fail(&state, "stock_list", json!({"status": "weird"}), "errors.invalid");
+    call(&state, "stock_adjust", json!({"productId": water, "countedQty": 3000, "reason": "Broken bottles"}));
+    let moves = call(&state, "stock_movements", json!({"categoryId": drinks}));
+    assert_eq!(moves["counts"], json!({"in": 2, "out": 1}));
+    let exits = call(&state, "stock_movements", json!({"categoryId": drinks, "direction": "out"}));
+    assert_eq!(exits["total"], 1);
+    assert_eq!(exits["rows"][0]["userName"], "Administrator");
+    assert_eq!(call(&state, "stock_movements", json!({"query": "SOA"}))["total"], 0);
+    fail(&state, "stock_movements", json!({"direction": "sideways"}), "errors.invalid");
+}
+
+#[test]
+fn automatic_till_opens_rolls_over_and_takes_payments_without_a_session() {
+    let state = State::memory().unwrap();
+    call(&state, "create_first_admin", setup_payload());
+    login(&state, "admin");
+    let settings = call(&state, "get_settings", json!({}));
+    assert_eq!(settings["registers.auto"], "1");
+    assert_eq!(settings["printing.direct"], "0");
+    let product = product(&state, "AUTO", 1000, 10000);
+    let session = call(&state, "register_ensure", json!({}));
+    let id = session["id"].as_i64().unwrap();
+    assert_eq!(call(&state, "register_ensure", json!({}))["id"], id);
+    // A stale session id from the page still lands in today's automatic session.
+    call(&state, "pos_checkout", checkout(999, product, 2000, 1000, json!([{"method": "cash", "amount": 2000}])));
+    call(&state, "cash_move", json!({ "sessionId": 999, "kind": "out", "amount": 500, "reason": "Courses" }));
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, &format!("SELECT COUNT(*) FROM payments WHERE session_id={id}")), 1);
+        assert_eq!(scalar(connection, &format!("SELECT COUNT(*) FROM cash_movements WHERE session_id={id}")), 1);
+    });
+    // Pretend the session was opened yesterday: the next sale closes it and carries the cash over.
+    state.inspect(|connection| { connection.execute("UPDATE register_sessions SET opened_at='2000-01-01 08:00:00' WHERE id=?", [id]).unwrap(); });
+    call(&state, "pos_checkout", checkout(id, product, 1000, 1000, json!([{"method": "cash", "amount": 1000}])));
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, &format!("SELECT counted_cash FROM register_sessions WHERE id={id}")), 1500);
+        assert_eq!(scalar(connection, &format!("SELECT difference FROM register_sessions WHERE id={id}")), 0);
+        assert_eq!(scalar(connection, "SELECT opening_float FROM register_sessions WHERE closed_at IS NULL"), 1500);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM register_sessions"), 2);
+    });
+    call(&state, "save_settings", json!({ "values": { "registers.auto": "0" } }));
+    fail(&state, "register_ensure", json!({}), "errors.registerManual");
+    fail(&state, "save_settings", json!({ "values": { "printing.direct": "yes" } }), "errors.invalidSetting");
+}
+
+#[test]
+fn login_dropdown_lists_active_users_without_secrets() {
+    let state = State::memory().unwrap();
+    assert_eq!(call(&state, "list_login_users", json!({})), json!([]));
+    call(&state, "create_first_admin", setup_payload());
+    let users = call(&state, "list_login_users", json!({}));
+    assert_eq!(users, json!([{ "username": "admin", "displayName": "Administrator" }]));
 }

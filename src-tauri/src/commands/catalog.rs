@@ -15,7 +15,24 @@ pub fn product(connection: &Connection, id: i64) -> Result<ProductRow> {
     Ok(product)
 }
 
-fn save(connection: &Connection, input: ProductInput, session: &Session) -> Result<Value> {
+/// Next free automatic reference: P00001, P00002… Skips any number a user already typed by hand.
+pub(crate) fn next_sku(connection: &Connection) -> Result<String> {
+    let mut number: i64 = connection.query_row("SELECT COUNT(*)+1 FROM products", [], |row| row.get(0))?;
+    loop {
+        let sku = format!("P{number:05}");
+        let taken: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM products WHERE sku=?)", [&sku], |row| row.get(0))?;
+        if !taken { return Ok(sku); }
+        number += 1;
+    }
+}
+
+fn save(connection: &Connection, mut input: ProductInput, session: &Session) -> Result<Value> {
+    if input.sku.trim().is_empty() {
+        input.sku = match input.id {
+            Some(id) => connection.query_row("SELECT sku FROM products WHERE id=?", [id], |row| row.get(0)).map_err(|_| AppError::missing())?,
+            None => next_sku(connection)?,
+        };
+    }
     common::text(&input.sku, 100)?;
     common::text(&input.name, 300)?;
     common::text(&input.unit, 32)?;

@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { settingEnabled } from '../lib/settings.svelte';
   import { date as formatDate, group, quantity } from '../lib/format';
   import { onMount, untrack } from 'svelte';
-  import { Search, ScanBarcode, Plus, Trash2, ShoppingBasket, CreditCard, Printer, History, RotateCcw, ChevronLeft, ChevronRight, UserRound, UserPlus, Check, X } from 'lucide-svelte';
+  import { Search, ScanBarcode, Plus, Trash2, ShoppingBasket, CreditCard, Printer, History, RotateCcw, ChevronLeft, ChevronRight, UserRound, UserPlus, Check, X, Minus, Tag, Percent } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { t, locale } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
-  import { register } from '../lib/register.svelte';
+  import { register, autoRegister } from '../lib/register.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { setting } from '../lib/settings.svelte';
   import { errorMessage } from '../lib/errors';
@@ -27,6 +28,9 @@
   let levels = $state<Level[]>([]);
   let query = $state('');
   let categoryId = $state<number|null>(null);
+  let adjusting = $state<number|null>(null);
+  let ticketDiscountOpen = $state(false);
+  const useBarcodes = $derived(settingEnabled('products.useBarcodes'));
   let priceLevelId = $state(0);
   let offset = $state(0);
   let totalProducts = $state(0);
@@ -76,15 +80,33 @@
       [levels,categories] = await Promise.all([execute<Level[]>('list_price_levels'),execute<{id:number;name:string}[]>('list_categories')]);
       priceLevelId = levels.find(level => level.isDefault)?.id ?? levels[0]?.id ?? 0;
       await search();
+      initialized = true;
     } catch (cause) { error = errorMessage(cause); }
   }
   onMount(() => { void initialize(); return () => { generation++; customerGeneration++; }; });
+  // The till stays mounted so the cart survives page changes: reload lists and stock each time it is shown again.
+  let initialized = false;
+  async function refreshLists() {
+    try {
+      const [nextLevels, nextCategories] = await Promise.all([execute<Level[]>('list_price_levels'), execute<{id:number;name:string}[]>('list_categories')]);
+      levels = nextLevels; categories = nextCategories;
+      if (!levels.some(level => level.id === priceLevelId)) priceLevelId = levels.find(level => level.isDefault)?.id ?? levels[0]?.id ?? 0;
+      if (categoryId !== null && !categories.some(category => category.id === categoryId)) categoryId = null;
+      await search();
+    } catch (cause) { error = errorMessage(cause); }
+  }
+  $effect(() => {
+    const visible = router.current === 'pos';
+    untrack(() => { if (visible && initialized) void refreshLists(); });
+  });
   // The screen stays mounted while hidden; refresh the catalogue whenever the cashier comes back to it.
   let wasVisible = true;
   $effect(() => {
     const visible = router.current === 'pos';
     untrack(() => { if (visible && !wasVisible && levels.length) void search(); wasVisible = visible; });
   });
+  /** Each tariff keeps its own colour so the cashier always sees which prices are in use. */
+  function tariffIndex(id:number) { return Math.max(0, levels.findIndex(level => level.id === id)) % 6; }
   function add(product:Product) {
     try { lines = addProduct(lines,product,priceLevelId); error = ''; lastSale = null; }
     catch (cause) { error = errorMessage(cause); }
@@ -154,36 +176,58 @@
     try { tickets = await execute<Ticket[]>('pos_recent_tickets',{limit:30}); recentOpen = true; }
     catch (cause) { error = errorMessage(cause); }
   }
-  function completed(result:SaleResult) { lines = []; discount = 0; lastSale = result; error = ''; void search(); if (setting('pos.autoPrint') === '1') void printTicket(result.id); }
-  function clear() { if (window.confirm(t('pos.clearConfirm'))) { lines = []; discount = 0; } }
+  function completed(result:SaleResult) { lines = []; discount = 0; ticketDiscountOpen = false; adjusting = null; lastSale = result; error = ''; void search(); if (setting('pos.autoPrint') === '1') void printTicket(result.id); }
+  function clear() { if (window.confirm(t('pos.clearConfirm'))) { lines = []; discount = 0; ticketDiscountOpen = false; adjusting = null; } }
 </script>
 
-<div class="page">
-  <header class="page-header"><div><h1>{t('pos.title')}</h1><span class="muted">{t('pos.items',{count:lines.length})}</span></div><button onclick={recent} disabled={busy}><History size={18}/>{t('pos.recentTickets')}</button></header>
+<div class="page pos-page tariff-{tariffIndex(priceLevelId)}">
+  <h1 class="sr-only">{t('pos.title')}</h1>
+  {#if levels.length > 1}<div class="tariff-bar" role="group" aria-label={t('pos.priceLevel')}>
+    <span class="tariff-title"><Tag size={20}/>{t('pos.priceLevel')}</span>
+    {#each levels as level (level.id)}<button type="button" class="tariff tariff-{tariffIndex(level.id)}" aria-pressed={priceLevelId === level.id} disabled={busy} onclick={() => reprice(level.id)}>{#if priceLevelId === level.id}<Check size={18}/>{/if}{level.name}{#if customer?.priceLevelId === level.id}<span class="pill-note" title={t('pos.customerPriceHint')}>· {t('pos.customerPrice')}</span>{/if}</button>{/each}
+  </div>{/if}
   {#if error}<p class="alert error" role="alert">{error}<button class="icon-button ghost" aria-label={t('common.close')} onclick={() => error = ''}><X size={17}/></button></p>{/if}
-  {#if !register.current}<div class="alert"><span>{t('pos.registerRequired')}</span><button onclick={() => navigate('registers')}>{t('pos.openRegister')}</button></div>{/if}
+  {#if !register.current && !register.loading}<div class="alert"><span>{t(autoRegister() ? 'pos.registerAutoFailed' : 'pos.registerRequired')}</span><button onclick={() => navigate('registers')}>{t('pos.openRegister')}</button></div>{/if}
   {#if lastSale}<div class="sale-complete" role="status"><div><strong>{t('pos.saleComplete')} · {lastSale.number}</strong><p>{t('pos.change')}: {group(fixed(lastSale.change,decimals))} {symbol}</p></div><button onclick={() => lastSale && printTicket(lastSale.id)} disabled={busy}><Printer size={18}/>{t('common.print')}</button></div>{/if}
   <div class="pos-layout">
     <section class="pos-catalog" aria-label={t('products.title')}>
-      <form class="toolbar" onsubmit={scan}><div class="search search-field"><ScanBarcode size={20}/><input aria-label={t('pos.search')} placeholder={t('pos.search')} bind:value={query} oninput={() => void search(true)} autocomplete="off"/></div><button type="submit" class="icon-button" aria-label={t('common.search')} title={t('common.search')} disabled={busy}><Search size={19}/></button></form>
-      <div class="toolbar"><select aria-label={t('products.category')} bind:value={categoryId} onchange={() => search(true)}><option value={null}>{t('common.all')}</option>{#each categories as category}<option value={category.id}>{category.name}</option>{/each}</select><label class="field tariff">{t('pos.priceLevel')}{#if customer?.priceLevelId != null && customer.priceLevelId === priceLevelId}<span class="badge success" title={t('pos.customerPriceHint')}>{t('pos.customerPrice')}</span>{/if}<select value={priceLevelId} disabled={busy} onchange={event => reprice(Number(event.currentTarget.value))}>{#each levels as level}<option value={level.id}>{level.name}</option>{/each}</select></label></div>
+      <form class="toolbar" onsubmit={scan}><div class="search search-field">{#if useBarcodes}<ScanBarcode size={20}/>{:else}<Search size={20}/>{/if}<input aria-label={t(useBarcodes ? 'pos.search' : 'pos.searchName')} placeholder={t(useBarcodes ? 'pos.search' : 'pos.searchName')} bind:value={query} oninput={() => void search(true)} autocomplete="off"/></div><button type="button" onclick={recent} disabled={busy}><History size={18}/>{t('pos.recentTickets')}</button></form>
+      <div class="pill-row" role="group" aria-label={t('products.category')}>
+        <button type="button" class="pill" aria-pressed={categoryId === null} onclick={() => { categoryId = null; void search(true); }}>{t('common.all')}</button>
+        {#each categories as category (category.id)}<button type="button" class="pill" aria-pressed={categoryId === category.id} onclick={() => { categoryId = category.id; void search(true); }}>{category.name}</button>{/each}
+      </div>
       {#if loading}<p role="status" class="muted">{t('common.loading')}</p>{/if}
       <div class="product-grid" aria-busy={loading}>
-        {#each products as product}<button class="product-tile" disabled={busy || paymentOpen} onclick={() => add(product)}><span class="product-code"><ScanBarcode size={22}/><span>{product.sku}</span><Plus size={16}/></span><strong>{product.name}</strong><span class="product-stock">{quantity(product.stockQty)} {product.unit}</span><span class="price">{group(fixed(product.prices.find(price => price.priceLevelId === priceLevelId)?.price ?? 0,decimals))} {symbol}</span></button>{/each}
+        {#each products as product}<button class="product-tile" disabled={busy || paymentOpen} onclick={() => add(product)}><span class="product-code">{#if useBarcodes}<ScanBarcode size={20}/>{/if}<span>{product.sku}</span><Plus size={16}/></span><strong>{product.name}</strong><span class="product-stock">{quantity(product.stockQty)} {product.unit}</span><span class="price">{group(fixed(product.prices.find(price => price.priceLevelId === priceLevelId)?.price ?? 0,decimals))} {symbol}</span></button>{/each}
       </div>
       {#if !loading && !products.length}<div class="empty-state"><ShoppingBasket size={35}/><p>{t('pos.noResults')}</p></div>{/if}
       <div class="pagination"><span class="muted">{t('common.results',{count:totalProducts})}</span><div class="button-group"><button class="row-action" title={t('common.previous')} aria-label={t('common.previous')} disabled={loading || offset === 0} onclick={() => {offset -= limit; void search();}}><ChevronLeft size={18}/>{t('common.previous')}</button><button class="row-action" title={t('common.next')} aria-label={t('common.next')} disabled={loading || offset+limit >= totalProducts} onclick={() => {offset += limit; void search();}}>{t('common.next')}<ChevronRight size={18}/></button></div></div>
     </section>
     <section class="pos-receipt" aria-label={t('pos.cart')}>
-      <header class="receipt-header"><h2><ShoppingBasket size={20}/>{t('pos.cart')}</h2><button class="ghost customer" disabled={busy} onclick={() => { customerOpen = true; creatingCustomer = false; void findCustomers(true); }}><UserRound size={17}/>{customer?.name ?? t('pos.walkIn')}</button></header>
+      <header class="receipt-header"><h2><ShoppingBasket size={20}/>{t('pos.cart')}{#if levels.length > 1}<span class="tariff-badge">{levels.find(level => level.id === priceLevelId)?.name}</span>{/if}</h2><button class="ghost customer" disabled={busy} onclick={() => { customerOpen = true; creatingCustomer = false; void findCustomers(true); }}><UserRound size={17}/>{customer?.name ?? t('pos.walkIn')}</button></header>
       <div class="receipt-lines">
-        {#each lines as line,index}<div class="receipt-line"><div><strong>{line.name}</strong><small>{line.sku}</small></div><button class="icon-button ghost" title={t('pos.remove')} aria-label={`${t('pos.remove')} ${line.name}`} onclick={() => lines = lines.filter((_,position) => position !== index)}><Trash2 size={16}/></button><QtyInput label={t('pos.quantity')} bind:value={line.qty} min={1} required/><MoneyInput label={t('pos.unitPrice')} bind:value={line.unitPrice} {decimals} min={0} readonly={!can('pos.price_override')} required/>{#if can('pos.discount')}<FixedInput label={t('pos.lineDiscount')} bind:value={line.discount} decimals={2} min={0} max={10000}/>{/if}<strong class="line-total">{group(fixed(totals.rows[index]?.ttc ?? 0,decimals))} {symbol}</strong></div>{/each}
+        {#each lines as line,index (line.productId)}<div class="receipt-line" class:open={adjusting === line.productId}>
+          <div class="line-head"><strong class="line-name">{line.name}</strong><strong class="line-total">{group(fixed(totals.rows[index]?.ttc ?? 0,decimals))} {symbol}</strong></div>
+          <div class="line-controls">
+            <div class="stepper"><button type="button" class="step" aria-label={t('pos.less',{name:line.name})} disabled={line.qty <= 1000} onclick={() => line.qty = Math.max(1000, line.qty - 1000)}><Minus size={20}/></button><QtyInput aria-label={t('pos.quantityOf',{name:line.name})} bind:value={line.qty} min={1} required/><button type="button" class="step" aria-label={t('pos.more',{name:line.name})} onclick={() => line.qty += 1000}><Plus size={20}/></button></div>
+            <span class="each muted">× {group(fixed(line.unitPrice,decimals))}{#if line.discount > 0}<span class="badge success">−{fixed(line.discount,2)} %</span>{/if}</span>
+          </div>
+          <div class="line-actions">
+            {#if can('pos.price_override') || can('pos.discount')}<button type="button" class="ghost small" aria-expanded={adjusting === line.productId} onclick={() => adjusting = adjusting === line.productId ? null : line.productId}><Tag size={16}/>{t('pos.adjust')}</button>{/if}
+            <button type="button" class="ghost small danger-text" aria-label={`${t('pos.remove')} ${line.name}`} onclick={() => { lines = lines.filter((_,position) => position !== index); if (adjusting === line.productId) adjusting = null; }}><Trash2 size={16}/>{t('pos.removeShort')}</button>
+          </div>
+          {#if adjusting === line.productId}<div class="line-adjust">
+            {#if can('pos.price_override')}<MoneyInput label={t('pos.unitPrice')} bind:value={line.unitPrice} {decimals} min={0} required/>{/if}
+            {#if can('pos.discount')}<FixedInput label={t('pos.lineDiscount')} bind:value={line.discount} decimals={2} min={0} max={10000}/>{/if}
+            <button type="button" class="adjust-done" onclick={() => adjusting = null}><Check size={17}/>{t('pos.adjustDone')}</button>
+          </div>{/if}
+        </div>{/each}
         {#if !lines.length}<div class="empty-state"><ShoppingBasket size={32}/><p>{t('pos.empty')}</p></div>{/if}
       </div>
       <footer class="receipt-footer">
-        {#if can('pos.discount')}<FixedInput label={t('pos.ticketDiscount')} bind:value={discount} decimals={2} min={0} max={10000}/>{/if}
-        <div class="tax-row"><span>{t('pos.ht')}</span><span>{group(fixed(totals.ht,decimals))}</span></div><div class="tax-row"><span>{t('pos.tax')}</span><span>{group(fixed(totals.tax,decimals))}</span></div>
+        {#if can('pos.discount')}{#if ticketDiscountOpen || discount > 0}<div class="ticket-discount"><FixedInput label={t('pos.ticketDiscount')} bind:value={discount} decimals={2} min={0} max={10000}/><button type="button" class="ghost small" onclick={() => { discount = 0; ticketDiscountOpen = false; }}><X size={16}/>{t('pos.noDiscount')}</button></div>{:else}<button type="button" class="ghost small add-discount" disabled={!lines.length} onclick={() => ticketDiscountOpen = true}><Percent size={16}/>{t('pos.addDiscount')}</button>{/if}{/if}
         <div class="receipt-total"><span>{t('pos.total')}</span><span>{group(fixed(totals.ttc,decimals))} {symbol}</span></div>
+        {#if totals.tax > 0}<p class="tax-row">{t('pos.taxIncluded',{amount:`${group(fixed(totals.tax,decimals))} ${symbol}`})}</p>{/if}
         {#if totals.error}<p class="alert error" role="alert">{totals.error}</p>{/if}
         <button class="primary pay" disabled={!lines.length || !register.current || busy || !!totals.error} onclick={() => paymentOpen = true}><CreditCard size={20}/>{t('pos.pay')}</button>
         <button class="ghost clear" disabled={!lines.length || busy} onclick={clear}><Trash2 size={16}/>{t('pos.clear')}</button>
@@ -192,7 +236,7 @@
   </div>
 </div>
 
-{#if register.current}<PaymentDialog bind:open={paymentOpen} sessionId={register.current.id} total={totals.ttc} {lines} {discount} {priceLevelId} customerId={customer?.id ?? null} oncomplete={completed}/>{/if}
+{#if register.current}<PaymentDialog bind:open={paymentOpen} sessionId={register.current.id} total={totals.ttc} {lines} {discount} {priceLevelId} customerId={customer?.id ?? null} customerName={customer?.name ?? null} onpickcustomer={() => { customerOpen = true; creatingCustomer = false; customerQuery = ''; void findCustomers(true); }} onnewcustomer={() => { customerOpen = true; customerQuery = ''; startCustomer(); }} oncomplete={completed}/>{/if}
 <Dialog bind:open={customerOpen} title={t(creatingCustomer ? 'customers.new' : 'pos.customer')} busy={savingCustomer}>
   {#if creatingCustomer}
     <form class="quick-customer" onsubmit={createCustomer}>
@@ -229,7 +273,6 @@
   .search-field { display:flex; align-items:center; gap:.6rem; padding-inline-start:.75rem; border:1px solid var(--border); background:var(--surface); border-radius:var(--radius); }
   .search-field input { border:0; background:transparent; }
   .search-field :global(svg) { color:var(--muted); flex-shrink:0; }
-  .tariff { margin-inline-start:auto; }
   .product-tile { min-height:152px; gap:.45rem; }
   .product-code { width:100%; display:flex; gap:.4rem; align-items:center; color:var(--muted); font-size:.76rem; }
   .product-code span { flex:1; overflow-wrap:anywhere; }
@@ -237,11 +280,24 @@
   .product-tile strong { font-weight:600; }
   .receipt-header h2 { display:flex; gap:.5rem; align-items:center; font-size:1rem; }
   .customer { padding-inline:0; font-size:.85rem; }
-  .receipt-line { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
-  .receipt-line > .icon-button { justify-self:end; }
-  .receipt-line small { display:block; color:var(--muted); }
-  .line-total { align-self:end; justify-self:end; padding-block:.5rem; }
-  .tax-row { display:flex; justify-content:space-between; color:var(--muted); font-size:.88rem; margin-top:.6rem; }
+  .receipt-line { display:flex; flex-direction:column; gap:.55rem; }
+  .receipt-line.open { background:var(--surface-alt); }
+  .line-head { display:flex; justify-content:space-between; align-items:baseline; gap:.75rem; }
+  .line-name { font-size:1.05rem; }
+  .line-total { white-space:nowrap; font-size:1.05rem; }
+  .line-controls { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; }
+  .stepper { display:flex; align-items:center; gap:.35rem; }
+  .stepper :global(.field) { margin:0; }
+  .stepper :global(input) { width:4.5rem; text-align:center; font-size:1.1rem; font-weight:700; }
+  .step { width:var(--control-height); padding:0; }
+  .each { display:inline-flex; gap:.4rem; align-items:center; }
+  .line-actions { display:flex; gap:.5rem; justify-content:flex-end; }
+  .small { min-height:calc(var(--control-height) - 6px); font-size:.9rem; }
+  .danger-text { color:var(--danger); }
+  .line-adjust { display:grid; grid-template-columns:repeat(auto-fit,minmax(9rem,1fr)); gap:.6rem; align-items:end; padding-top:.4rem; border-top:1px dashed var(--border); }
+  .ticket-discount { display:flex; gap:.5rem; align-items:end; }
+  .add-discount { width:100%; justify-content:flex-start; }
+  .tax-row { color:var(--muted); font-size:.85rem; margin:.15rem 0 .4rem; text-align:end; }
   .pay { min-height:48px; }
   .clear { width:100%; margin-top:.5rem; font-size:.85rem; }
   .customer-list { display:grid; gap:.4rem; margin-block:.5rem; }

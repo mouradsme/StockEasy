@@ -3,7 +3,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use std::path::Path;
 use std::time::Duration;
 
-pub const LATEST: i64 = 4;
+pub const LATEST: i64 = 6;
 
 pub fn open(path: &Path) -> Result<Connection> {
     let mut connection = Connection::open(path)?;
@@ -21,6 +21,8 @@ pub fn initialize(connection: &mut Connection) -> Result<()> {
     if version < 2 { transaction.execute_batch(include_str!("migrations/0002_insights.sql"))?; }
     if version < 3 { transaction.execute_batch(include_str!("migrations/0003_on_account.sql"))?; }
     if version < 4 { transaction.execute_batch(include_str!("migrations/0004_supply.sql"))?; }
+    if version < 5 { transaction.execute_batch(include_str!("migrations/0005_barcode_toggle.sql"))?; }
+    if version < 6 { transaction.execute_batch(include_str!("migrations/0006_simple_till_printing.sql"))?; }
     if version < LATEST { transaction.pragma_update(None, "user_version", LATEST)?; }
     transaction.commit()?;
     Ok(())
