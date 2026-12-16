@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Plus, Pencil, ChevronLeft, ChevronRight, BellRing, ArrowDownLeft, ArrowUpRight, CircleCheck, FolderOpen, Search } from 'lucide-svelte';
+  import { Plus, Pencil, ChevronLeft, ChevronRight, BellRing, ArrowDownLeft, ArrowUpRight, CircleCheck, Users, FolderOpen, Search } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -23,12 +23,12 @@
   let editing = $state(false);
   let selected = $state<number | null>(null);
   let generation = 0;
-  type Filter = 'all' | 'theyOwe' | 'weOwe';
+  type Filter = 'all' | 'theyOwe' | 'late';
   let filter = $state<Filter>('all');
   const owedToUs = $derived([...balances.values()].reduce((sum, row) => sum + row.theyOwe, 0));
-  const owedByUs = $derived([...balances.values()].reduce((sum, row) => sum + row.weOwe, 0));
   const countToUs = $derived([...balances.values()].filter(row => row.theyOwe > 0).length);
-  const countByUs = $derived([...balances.values()].filter(row => row.weOwe > 0).length);
+  const countLate = $derived([...balances.values()].filter(row => row.theyOwe > 0 && row.overdue > 0).length);
+  function matches(id: number, key: Filter) { const balance = balances.get(id); return key === 'late' ? (balance?.theyOwe ?? 0) > 0 && (balance?.overdue ?? 0) > 0 : (balance?.theyOwe ?? 0) > 0; }
   function show(next: Filter) { filter = filter === next ? 'all' : next; void load(true); }
   const detailed = $derived(can('documents.view') || can('customers.debts'));
   async function load(reset = false) {
@@ -44,7 +44,7 @@
       if (offset > 0 && offset >= result.total) { offset = Math.max(0, Math.floor((result.total - 1) / limit) * limit); await load(); return; }
       balances = new Map(owed.rows.map(row => [row.customerId, row])); levels = nextLevels;
       if (filter === 'all') { rows = result.rows; total = result.total; }
-      else { const key = filter; rows = result.rows.filter(row => (balances.get(row.id)?.[key] ?? 0) > 0); total = rows.length; }
+      else { const key = filter; rows = result.rows.filter(row => matches(row.id, key)); total = rows.length; }
     } catch (cause) { if (request === generation) error = errorMessage(cause); }
     finally { if (request === generation) loading = false; }
   }
@@ -58,18 +58,18 @@
   {#if detailed}<div class="owed-cards">
     <button type="button" class="owed-card to-us" aria-pressed={filter === 'theyOwe'} onclick={() => show('theyOwe')}>
       <span class="owed-icon"><ArrowDownLeft size={24} /></span>
-      <span class="owed-text"><span>{t('customers.cardToUs')}</span><strong>{money(owedToUs)}</strong><small>{t('customers.cardCount', { count: countToUs })}</small></span>
+      <span class="owed-text"><span>{t('customers.cardToUs')}</span><strong>{money(owedToUs)}</strong><small>{t('customers.cardSeeList')}</small></span>
     </button>
-    <button type="button" class="owed-card by-us" aria-pressed={filter === 'weOwe'} onclick={() => show('weOwe')}>
-      <span class="owed-icon"><ArrowUpRight size={24} /></span>
-      <span class="owed-text"><span>{t('customers.cardByUs')}</span><strong>{money(owedByUs)}</strong><small>{t('customers.cardCount', { count: countByUs })}</small></span>
+    <button type="button" class="owed-card debtors" class:has-late={countLate > 0} aria-pressed={filter === 'late'} onclick={() => show('late')}>
+      <span class="owed-icon"><Users size={24} /></span>
+      <span class="owed-text"><span>{t('customers.cardDebtors')}</span><strong>{t('customers.debtorCount', { count: countToUs })}</strong><small>{countLate ? t('customers.cardLate', { count: countLate }) : t('customers.cardNoLate')}</small></span>
     </button>
   </div>{/if}
   <form class="toolbar" onsubmit={(event) => { event.preventDefault(); void load(true); }}>
     <div class="search-field grow"><Search size={18} /><input aria-label={t('customers.search')} placeholder={t('customers.search')} bind:value={query} oninput={() => void load(true)} /></div>
     {#if filter !== 'all'}<button type="button" onclick={() => show(filter)}>{t('customers.showAll')}</button>{/if}
   </form>
-  {#if filter !== 'all'}<p class="filter-note" class:to-us={filter === 'theyOwe'} class:by-us={filter === 'weOwe'}>{t(filter === 'theyOwe' ? 'customers.onlyToUs' : 'customers.onlyByUs')}</p>{/if}
+  {#if filter !== 'all'}<p class="filter-note" class:to-us={filter === 'theyOwe'} class:by-us={filter === 'late'}>{t(filter === 'theyOwe' ? 'customers.onlyToUs' : 'customers.onlyLate')}</p>{/if}
   {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if notice}<p class="alert success" role="status">{t('common.saved')}</p>{/if}
   {#if loading && !rows.length}<p role="status">{t('common.loading')}</p>{:else if !error}<div class="table-wrap"><table class="customers"><thead><tr><th>{t('customers.customer')}</th><th>{t('customers.phone')}</th>{#if detailed}<th>{t('customers.balance')}</th>{/if}<th><span class="sr-only">{t('common.actions')}</span></th></tr></thead><tbody>
     {#each rows as row (row.id)}{@const balance = balances.get(row.id)}<tr class:row-to-us={!!balance?.theyOwe} class:row-by-us={!balance?.theyOwe && !!balance?.weOwe} class:inactive={!row.active}>
@@ -95,16 +95,17 @@
   .owed-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; margin-bottom: 1rem; }
   .owed-card { justify-content: flex-start; gap: 1rem; padding: 1rem 1.25rem; min-height: 5.5rem; text-align: start; border-width: 2px; border-radius: calc(var(--radius) + 4px); }
   .owed-card.to-us { border-color: color-mix(in srgb, var(--success) 35%, var(--border)); background: var(--success-soft); }
-  .owed-card.by-us { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); background: var(--danger-soft); }
+  .owed-card.debtors { border-color: color-mix(in srgb, var(--warning) 40%, var(--border)); background: var(--warning-soft); }
   .owed-card[aria-pressed='true'].to-us { border-color: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 25%, transparent); }
-  .owed-card[aria-pressed='true'].by-us { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent); }
+  .owed-card[aria-pressed='true'].debtors { border-color: var(--warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning) 25%, transparent); }
+  .debtors .owed-icon { background: var(--warning); }
+  .debtors .owed-text strong { color: var(--text); }
+  .debtors.has-late small { color: var(--danger); font-weight: 700; }
   .owed-icon { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; color: var(--surface); flex-shrink: 0; }
   .to-us .owed-icon { background: var(--success); }
-  .by-us .owed-icon { background: var(--danger); }
   .owed-text { display: grid; gap: .1rem; color: var(--text); font-weight: 600; }
   .owed-text strong { font-size: 1.6rem; line-height: 1.2; }
   .to-us .owed-text strong { color: var(--success); }
-  .by-us .owed-text strong { color: var(--danger); }
   .owed-text small { color: var(--muted); font-weight: 500; }
   .grow { flex: 1; }
   .filter-note { margin: 0 0 .75rem; font-weight: 650; }

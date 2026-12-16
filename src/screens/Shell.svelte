@@ -7,6 +7,9 @@
   import { loadSettings, setting } from '../lib/settings.svelte';
   import { register, refreshRegister } from '../lib/register.svelte';
   import { errorMessage } from '../lib/errors';
+  import { ensureTemplates } from '../lib/templateSeed';
+  import { wizard, wizardPending, openWizard } from '../lib/wizard.svelte';
+  import SetupWizard from './SetupWizard.svelte';
   import Pos from './Pos.svelte';
   import Registers from './Registers.svelte';
   import Products from './Products.svelte';
@@ -60,7 +63,11 @@
   const navPage = $derived(page === 'customer' ? 'customers' : page === 'supplier' ? 'supply' : page);
   async function initialize() {
     loading = true; error = '';
-    try { await loadSettings(); await refreshRegister(); }
+    try {
+      await loadSettings(); await refreshRegister();
+      if (can('templates.edit')) void ensureTemplates().catch(() => {}); // one print template per kind of document
+      if (wizardPending()) openWizard(); // first start: walk the owner through the basics
+    }
     catch (cause) { error = errorMessage(cause); }
     finally { loading = false; }
   }
@@ -113,6 +120,7 @@
     {/if}
   </main>
 </div>
+{#if wizard.open}<SetupWizard/>{/if}
 
 <style>
   .brand-mark { display:grid; place-items:center; width:32px; height:32px; border-radius:9px; background:var(--sidebar-active-text); color:var(--sidebar-bg); flex-shrink:0; }

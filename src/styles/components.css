@@ -53,6 +53,7 @@ textarea { resize: vertical; min-height: 90px; }
 .checkbox { display: flex; align-items: center; gap: .6rem; min-height: var(--control-height); cursor: pointer; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.15rem; }
 .form-grid .full, .span-2 { grid-column: 1 / -1; }
+.field-block { display: grid; gap: .3rem; align-content: start; min-width: 0; }
 fieldset { min-width: 0; border: 0; border-top: 1px solid var(--border); padding: 1rem 0; margin: 0; }
 legend { padding-inline-end: .75rem; font-family: var(--font-heading); font-weight: 700; }
 
@@ -296,3 +297,69 @@ tr.bar-danger td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
 .pos-page .product-tile .price { color: var(--tariff); }
 .pos-page .pay { background: var(--tariff); border-color: var(--tariff); color: var(--on-primary); }
 .tariff-badge { margin-inline-start: .5rem; padding: .15rem .6rem; border-radius: 999px; background: var(--tariff); color: var(--on-primary); font-size: .85rem; font-weight: 700; }
+
+/* Large on/off rows (settings, preferences, setup wizard). */
+.toggle-row { display: flex; align-items: center; gap: 1rem; min-height: 4rem; padding: .85rem 1.1rem; border: 2px solid var(--border); border-radius: calc(var(--radius) + 2px); background: var(--surface); cursor: pointer; }
+.toggle-row:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+.toggle-row:focus-within { outline: 3px solid color-mix(in srgb, var(--primary) 35%, transparent); outline-offset: 2px; }
+.toggle-row.on { border-color: color-mix(in srgb, var(--success) 55%, var(--border)); background: color-mix(in srgb, var(--success-soft) 60%, var(--surface)); }
+.toggle-row.disabled { opacity: .6; cursor: not-allowed; }
+.toggle-icon { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; background: var(--primary-soft); color: var(--primary); flex-shrink: 0; }
+.toggle-text { display: grid; gap: .2rem; flex: 1; min-width: 0; }
+.toggle-label { font-weight: 700; font-size: 1.02rem; }
+.toggle-help { font-size: .9rem; color: var(--muted); line-height: 1.45; }
+.toggle-state { font-weight: 800; min-width: 2.5rem; text-align: end; color: var(--muted); }
+.toggle-row.on .toggle-state { color: var(--success); }
+input.switch { appearance: none; position: relative; width: 3.4rem; height: 1.9rem; margin: 0; border-radius: 999px; background: var(--border); flex-shrink: 0; cursor: inherit; transition: background-color .18s ease; }
+input.switch::after { content: ''; position: absolute; top: .2rem; inset-inline-start: .2rem; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px color-mix(in srgb, var(--text) 30%, transparent); transition: transform .18s ease; }
+input.switch:checked { background: var(--success); }
+input.switch:checked::after { transform: translateX(1.5rem); }
+:root[dir='rtl'] input.switch:checked::after { transform: translateX(-1.5rem); }
+@media (prefers-reduced-motion: reduce) { input.switch, input.switch::after { transition: none; } }
+
+/* Settings-style pages: big labelled tabs beside (wide) or above (narrow) one panel at a time. */
+.settings-layout { display: grid; grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.section-tabs { display: grid; gap: .4rem; position: sticky; top: 1rem; }
+.section-tabs button { justify-content: flex-start; gap: .8rem; min-height: 3.4rem; padding: .6rem .9rem; border: 2px solid transparent; background: transparent; box-shadow: none; text-align: start; font-weight: 600; color: var(--text); }
+.section-tabs button:hover:not(:disabled) { background: var(--surface-alt); }
+.section-tabs button[aria-selected='true'] { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 800; }
+.section-tabs .tab-icon { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 10px; background: var(--surface-alt); flex-shrink: 0; }
+.section-tabs button[aria-selected='true'] .tab-icon { background: var(--primary); color: var(--surface); }
+.section-panel { display: grid; gap: 1rem; min-width: 0; }
+.section-intro { display: flex; gap: .9rem; align-items: flex-start; padding: 1rem 1.2rem; border-radius: calc(var(--radius) + 2px); background: var(--surface-alt); }
+.section-intro h2 { font-size: 1.25rem; margin: 0 0 .2rem; }
+.section-intro p { margin: 0; color: var(--muted); line-height: 1.5; }
+.section-card { display: grid; gap: 1rem; padding: 1.1rem 1.2rem; border: 1px solid var(--border); border-radius: calc(var(--radius) + 2px); background: var(--surface); }
+.section-card > h3 { font-size: 1.02rem; margin: 0; }
+.save-bar { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; padding: .85rem 1.1rem; margin-top: .5rem; border: 2px solid var(--border); border-radius: calc(var(--radius) + 2px); background: var(--surface); box-shadow: 0 -6px 18px color-mix(in srgb, var(--text) 8%, transparent); }
+.save-bar.dirty { border-color: var(--warning); background: var(--warning-soft); }
+.save-bar .save-state { flex: 1; font-weight: 700; display: flex; align-items: center; gap: .5rem; }
+.save-bar button { min-height: 3rem; font-size: 1.02rem; }
+@media (max-width: 860px) {
+  .settings-layout { grid-template-columns: 1fr; }
+  .section-tabs { position: static; display: flex; overflow-x: auto; padding-bottom: .25rem; }
+  .section-tabs button { flex-shrink: 0; }
+}
+
+/* Choice cards (theme, text size, language): big radio targets with a visible check mark. */
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .85rem; }
+.choice-card { position: relative; display: grid; gap: .6rem; padding: .9rem; border: 2px solid var(--border); border-radius: calc(var(--radius) + 4px); background: var(--surface); cursor: pointer; font-weight: 700; }
+.choice-card:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); }
+.choice-card:has(input:focus-visible) { outline: 3px solid color-mix(in srgb, var(--primary) 35%, transparent); outline-offset: 2px; }
+.choice-card.selected { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.choice-card input { position: absolute; opacity: 0; pointer-events: none; }
+.choice-card .choice-check { position: absolute; top: .6rem; inset-inline-end: .6rem; display: none; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--primary); color: var(--surface); }
+.choice-card.selected .choice-check { display: grid; }
+.choice-card .choice-row { display: flex; align-items: center; gap: .6rem; }
+.choice-card small { font-weight: 500; color: var(--muted); }
+/* A miniature of each theme: sidebar, page, card and button colours. */
+.theme-swatch { display: grid; grid-template-columns: 26% 1fr; height: 4.6rem; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--border); }
+.theme-swatch .sw-side { background: var(--sw-side); }
+.theme-swatch .sw-page { display: grid; gap: .3rem; align-content: center; padding: .5rem; background: var(--sw-bg); }
+.theme-swatch .sw-card { height: 1.3rem; border-radius: 4px; background: var(--sw-surface); }
+.theme-swatch .sw-button { width: 55%; height: .9rem; border-radius: 4px; background: var(--sw-primary); }
+.theme-swatch[data-swatch='bois'] { --sw-side: #3b2415; --sw-bg: #f3ebdf; --sw-surface: #fffcf7; --sw-primary: #7a4a22; }
+.theme-swatch[data-swatch='clair'] { --sw-side: #12201a; --sw-bg: #eef1ef; --sw-surface: #ffffff; --sw-primary: #0e6847; }
+.theme-swatch[data-swatch='nuit'] { --sw-side: #0b100f; --sw-bg: #111716; --sw-surface: #1a2220; --sw-primary: #74d6a6; }
+.size-sample { font-family: var(--font-heading); font-weight: 800; line-height: 1; }
+.size-sample.normal { font-size: 16px; } .size-sample.large { font-size: 21px; } .size-sample.xlarge { font-size: 27px; }

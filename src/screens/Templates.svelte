@@ -8,6 +8,7 @@
   import TemplateEditor, { templateKinds, type TemplateKind, type TemplateRow } from './TemplateEditor.svelte';
   import TemplatePresetPicker from './TemplatePresetPicker.svelte';
   import type { TemplatePreset } from '../lib/print';
+  import { ensureTemplates } from '../lib/templateSeed';
   let rows = $state<TemplateRow[]>([]);
   let kind = $state<TemplateKind | null>(null);
   let language = $state('');
@@ -28,7 +29,9 @@
   function paperOf(row: TemplateRow) { return row.body && typeof row.body === 'object' && (row.body as { paper?: unknown }).paper === '80mm' ? '80mm' : 'A4'; }
   async function load() {
     const request = ++generation; loading = true; error = '';
-    try { const result = await execute<TemplateRow[]>('list_templates', { kind }); if (request === generation) { rows = result; page = 0; } }
+    try {
+      if (can('templates.edit')) await ensureTemplates().catch(() => 0);
+      const result = await execute<TemplateRow[]>('list_templates', { kind }); if (request === generation) { rows = result; page = 0; } }
     catch (cause) { if (request === generation) error = errorMessage(cause); }
     finally { if (request === generation) loading = false; }
   }

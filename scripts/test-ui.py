@@ -100,22 +100,51 @@ def run(url, executable):
                 page.get_by_label(text("login", "username"), exact=True).select_option("ui-admin")  # a dropdown of names
                 page.get_by_label(text("login", "password"), exact=True).fill(password)
                 page.get_by_role("button", name=text("login", "submit"), exact=True).click()
+                wizard = page.locator("dialog.wizard")
+                expect(wizard.get_by_role("heading", name=text("wizard", "title_welcome"), exact=True)).to_be_visible()  # first start opens the setup wizard
+                page.screenshot(path=str(OUTPUT / "wizard-welcome.png"))
+                wizard.get_by_role("button", name=text("wizard", "start"), exact=True).click()
+                wizard.get_by_label(text("settings", "companyName"), exact=True).fill("UI Test Shop")
+                wizard.get_by_role("button", name=text("common", "next"), exact=True).click()
+                expect(wizard.get_by_role("heading", name=text("wizard", "title_money"), exact=True)).to_be_visible()
+                wizard.get_by_role("button", name=text("common", "next"), exact=True).click()
+                expect(wizard.get_by_role("switch", name=text("settings", "autoRegister"))).to_be_checked()
+                page.wait_for_timeout(400)
+                page.screenshot(path=str(OUTPUT / "wizard-till.png"))
+                wizard.get_by_role("button", name=text("common", "next"), exact=True).click()
+                wizard.get_by_role("button", name=text("common", "next"), exact=True).click()
+                wizard.get_by_role("button", name=text("wizard", "finish"), exact=True).click()
+                expect(wizard.get_by_role("heading", name=text("wizard", "title_done"), exact=True)).to_be_visible()
+                assert backend.execute("get_settings")["company.name"] == "UI Test Shop"
+                assert backend.execute("get_settings")["setup.wizardDone"] == "1"
+                kinds = {row["kind"] for row in backend.execute("list_templates", {"kind": None})}
+                assert kinds == {"ticket", "invoice", "delivery", "credit", "receipt", "zreport"}, kinds  # one template per kind of document
+                wizard.get_by_role("button", name=text("wizard", "startSelling"), exact=True).click()
+                expect(wizard).to_have_count(0)
+                expect(page.get_by_role("heading", name=text("pos", "title"), exact=True)).to_be_visible()
+                page.get_by_role("button", name=text("nav", "dashboard"), exact=True).click()
                 expect(page.get_by_role("heading", name=text("dashboard", "title"), exact=True)).to_be_visible()
                 page.screenshot(path=str(OUTPUT / "dashboard-empty.png"), full_page=True)
                 page.get_by_role("button", name=text("nav", "pos"), exact=True).click()
                 expect(page.get_by_role("heading", name=text("pos", "title"), exact=True)).to_be_visible()
-                print("PASS setup and login")
+                print("PASS setup, wizard and login")
 
                 page.get_by_role("button", name=text("nav", "settings"), exact=True).click()
-                barcodes = page.get_by_role("checkbox", name=text("settings", "useBarcodes"))
+                page.get_by_role("tab", name=text("settings", "tab_stock")).click()
+                barcodes = page.get_by_role("switch", name=text("settings", "useBarcodes"))
                 expect(barcodes).not_to_be_checked()
                 barcodes.check()
-                automatic = page.get_by_role("checkbox", name=text("settings", "autoRegister"))
+                page.wait_for_timeout(400)
+                page.screenshot(path=str(OUTPUT / "settings-stock.png"), full_page=True)
+                page.get_by_role("tab", name=text("settings", "tab_sales")).click()
+                automatic = page.get_by_role("switch", name=text("settings", "autoRegister"))
                 expect(automatic).to_be_checked()  # the till runs by itself by default
                 automatic.uncheck()  # the next steps exercise the manual till
+                page.get_by_role("tab", name=text("settings", "tab_money")).click()
                 page.get_by_label(text("settings", "defaultTax"), exact=True).fill("19.00")  # new products only ask for the essentials
                 page.get_by_role("button", name=text("settings", "save"), exact=True).click()
                 expect(page.get_by_text(text("settings", "saved"))).to_be_visible()
+                page.screenshot(path=str(OUTPUT / "settings-money.png"), full_page=True)
 
                 page.get_by_role("button", name=text("nav", "products"), exact=True).click()
                 page.get_by_role("button", name=text("products", "new"), exact=True).click()
@@ -245,12 +274,17 @@ def run(url, executable):
                 print("PASS draft, delivery validation, invoice conversion and transfer payment")
                 page.get_by_role("button", name=text("nav", "preferences"), exact=True).click()
                 expect(page.get_by_role("heading", name=text("settings", "preferences"), exact=True)).to_be_visible()
-                page.locator('input[name="theme"][value="nuit"]').check()
+                page.locator('.choice-card:has(input[value="nuit"])').click()
                 expect(page.locator("html")).to_have_attribute("data-theme", "nuit")
-                page.get_by_role("group", name=text("settings", "language"), exact=True).get_by_role("combobox").select_option("ar")
-                page.get_by_role("button", name=text("common", "save"), exact=True).click()
+                page.wait_for_timeout(400)  # let the colour transition finish
+                page.screenshot(path=str(OUTPUT / "preferences-look.png"), full_page=True)
+                page.get_by_role("tab", name=text("settings", "pref_language")).click()
+                page.locator('.choice-card:has(input[value="ar"])').click()  # applies and saves at once
                 expect(page.locator("html")).to_have_attribute("lang", "ar")
                 expect(page.locator("html")).to_have_attribute("dir", "rtl")
+                for _ in range(50):  # the language is saved on the account in the background
+                    if backend.execute("session")["language"] == "ar": break
+                    page.wait_for_timeout(100)
                 assert backend.execute("session")["language"] == "ar"
                 page.get_by_role("button", name=text("nav", "pos", "ar"), exact=True).click()
                 page.get_by_label(text("pos", "search", "ar"), exact=True).fill("1234567890123")
@@ -262,9 +296,9 @@ def run(url, executable):
                     if width in (320, 1440):
                         page.screenshot(path=str(OUTPUT / f"pos-ar-{width}.png"), full_page=True)
                 page.get_by_role("button", name=text("nav", "preferences", "ar"), exact=True).click()
-                page.locator('input[name="theme"][value="clair"]').check()
-                page.get_by_role("group", name=text("settings", "language", "ar"), exact=True).get_by_role("combobox").select_option("en")
-                page.get_by_role("button", name=text("common", "save", "ar"), exact=True).click()
+                page.locator('.choice-card:has(input[value="clair"])').click()
+                page.get_by_role("tab", name=text("settings", "pref_language", "ar")).click()
+                page.locator('.choice-card:has(input[value="en"])').click()
                 expect(page.locator("html")).to_have_attribute("dir", "ltr")
                 expect(page.locator("html")).to_have_attribute("data-theme", "clair")
                 page.get_by_role("button", name=text("nav", "pos"), exact=True).click()
@@ -274,6 +308,11 @@ def run(url, executable):
                     if width == 375:
                         page.screenshot(path=str(OUTPUT / "pos-en-375.png"), full_page=True)
                 print("PASS themes, saved language, RTL and LTR layouts at five viewport widths")
+                page.set_viewport_size({"width": 1440, "height": 1000})
+                page.get_by_role("button", name=text("nav", "customers"), exact=True).click()
+                expect(page.get_by_text(text("customers", "cardDebtors"), exact=True)).to_be_visible()  # how many customers still owe money
+                page.wait_for_timeout(400)
+                page.screenshot(path=str(OUTPUT / "customers-cards.png"))
                 assert not errors, errors
             except Exception:
                 page.screenshot(path=str(OUTPUT / "failure.png"), full_page=True)

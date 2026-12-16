@@ -1,71 +1,115 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Save, KeyRound, Sun, Moon, Palette, TreeDeciduous } from 'lucide-svelte';
+  import { KeyRound, Palette, Languages, UserRound, Eye, EyeOff, CircleCheck } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
-  import { t, languages, locale, setLanguage } from '../lib/i18n.svelte';
+  import { t } from '../lib/i18n.svelte';
   import { session, type Session } from '../lib/session.svelte';
-  import { themes, theme, setTheme } from '../lib/themes.svelte';
-  import { textSizes, textSize, setTextSize } from '../lib/textSize.svelte';
-  let language = $state('');
+  import { router } from '../lib/router.svelte';
+  import LookChoices from './parts/LookChoices.svelte';
+  import LanguageChoice from './parts/LanguageChoice.svelte';
+
+  const sections = [
+    { id: 'look', icon: Palette },
+    { id: 'language', icon: Languages },
+    { id: 'account', icon: UserRound },
+  ] as const;
+  type Section = typeof sections[number]['id'];
+  const uid = $props.id();
+  let section = $state<Section>(sections.some(item => item.id === router.params.tab) ? router.params.tab as Section : 'look');
   let current = $state('');
   let next = $state('');
   let confirmation = $state('');
-  let loading = $state(true);
-  let ready = $state(false);
+  let reveal = $state(false);
   let pending = $state(false);
   let error = $state('');
   let notice = $state('');
   let alive = true;
-  async function load() {
-    loading = true; error = '';
-    try {
-      const user = await execute<Session | null>('session');
-      if (!alive) return;
-      if (!user) throw { code: 'unauthenticated', message: 'errors.unauthenticated' };
-      session.user = user; language = user.language; ready = true;
-    } catch (cause) { if (alive) error = errorMessage(cause); } finally { if (alive) loading = false; }
-  }
-  onMount(() => { void load(); return () => { alive = false; current = ''; next = ''; confirmation = ''; }; });
-  async function saveLanguage(event: SubmitEvent) {
-    event.preventDefault(); if (pending || !ready) return;
-    pending = true; error = ''; notice = '';
-    try {
-      await execute('set_own_language', { language });
-      if (session.user) session.user.language = language;
-      setLanguage(language); notice = 'common.saved';
-    } catch (cause) { error = errorMessage(cause); } finally { pending = false; }
+  const mismatch = $derived(confirmation.length > 0 && next !== confirmation);
+  onMount(() => {
+    void execute<Session | null>('session').then(user => { if (alive && user) session.user = user; }).catch(() => {});
+    return () => { alive = false; current = ''; next = ''; confirmation = ''; };
+  });
+  function choose(value: Section) { section = value; error = ''; notice = ''; }
+  function keyNav(event: KeyboardEvent, index: number) {
+    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const target = sections[(index + step + sections.length) % sections.length];
+    choose(target.id);
+    document.getElementById(`${uid}-tab-${target.id}`)?.focus();
   }
   async function changePassword(event: SubmitEvent) {
-    event.preventDefault(); if (pending || !ready) return;
+    event.preventDefault(); if (pending) return;
     error = ''; notice = '';
     if (next !== confirmation) { error = t('errors.passwordMismatch'); return; }
     pending = true;
-    try { await execute('change_own_password', { current, next }); current = ''; next = ''; confirmation = ''; notice = 'users.passwordChanged'; }
+    try { await execute('change_own_password', { current, next }); current = ''; next = ''; confirmation = ''; notice = t('users.passwordChanged'); }
     catch (cause) { error = errorMessage(cause); } finally { pending = false; }
   }
 </script>
 
 <div class="page">
   <header class="page-header"><h1>{t('settings.preferences')}</h1></header>
-  {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if notice}<p class="alert success" role="status">{t(notice)}</p>{/if}
-  <fieldset disabled={pending}><legend>{t('settings.appearance')}</legend><div class="theme-options">{#each themes as item}<label class="theme-option" class:selected={theme.id === item.id}><input type="radio" name="theme" value={item.id} checked={theme.id === item.id} onchange={() => setTheme(item.id)} />{#if item.id === 'clair'}<Sun size={20} />{:else if item.id === 'nuit'}<Moon size={20} />{:else if item.id === 'bois'}<TreeDeciduous size={20} />{:else}<Palette size={20} />{/if}<span>{item.id === 'clair' ? t('settings.themeLight') : item.id === 'nuit' ? t('settings.themeDark') : item.id === 'bois' ? t('settings.themeWood') : item.name}</span></label>{/each}</div></fieldset>
-  <fieldset><legend>{t('settings.textSize')}</legend><p class="field-help">{t('settings.textSizeHelp')}</p><div class="theme-options">{#each textSizes as size}<label class="theme-option size-option" class:selected={textSize.value === size}><input type="radio" name="text-size" value={size} checked={textSize.value === size} onchange={() => setTextSize(size)} /><span class="sample sample-{size}" aria-hidden="true">Aa</span>{t(`settings.textSize_${size}`)}</label>{/each}</div></fieldset>
-  {#if loading}<p role="status">{t('common.loading')}</p>{:else if !ready}<button onclick={() => void load()}>{t('common.retry')}</button>{:else}
-    <form onsubmit={saveLanguage}><fieldset disabled={pending}><legend>{t('settings.language')}</legend><div class="toolbar"><label class="field search">{t('common.language')}<select bind:value={language}>{#each languages as item}<option value={item.code}>{item.name}</option>{/each}</select></label><button type="submit" disabled={language === session.user?.language && language === locale.code}><Save size={16} />{t('common.save')}</button></div></fieldset></form>
-    <form onsubmit={changePassword}><fieldset disabled={pending}><legend>{t('settings.account')}</legend><div class="form-grid">
-      <label class="field">{t('users.username')}<input readonly value={session.user?.username ?? ''} autocomplete="username" /></label>
-      <label class="field">{t('users.currentPassword')}<input type="password" bind:value={current} required maxlength={1024} autocomplete="current-password" /></label>
-      <label class="field">{t('users.newPassword')}<input type="password" bind:value={next} required minlength={8} maxlength={1024} autocomplete="new-password" /></label>
-      <label class="field">{t('users.confirmPassword')}<input type="password" bind:value={confirmation} required minlength={8} maxlength={1024} autocomplete="new-password" aria-invalid={confirmation.length > 0 && next !== confirmation} /></label>
-    </div><footer class="dialog-footer"><button type="submit"><KeyRound size={16} />{t(pending ? 'common.saving' : 'users.changePassword')}</button></footer></fieldset></form>
-  {/if}
+  <p class="field-help page-lead">{t('settings.preferencesLead')}</p>
+  <div class="settings-layout">
+    <div class="section-tabs" role="tablist" aria-label={t('settings.preferences')} aria-orientation="vertical">
+      {#each sections as item, index (item.id)}
+        <button type="button" role="tab" id={`${uid}-tab-${item.id}`} aria-selected={section === item.id} aria-controls={`${uid}-panel`} tabindex={section === item.id ? 0 : -1} onclick={() => choose(item.id)} onkeydown={(event) => keyNav(event, index)}>
+          <span class="tab-icon"><item.icon size={19} /></span>{t(`settings.pref_${item.id}`)}
+        </button>
+      {/each}
+    </div>
+
+    <div class="section-panel" id={`${uid}-panel`} role="tabpanel" aria-labelledby={`${uid}-tab-${section}`}>
+      {#if error}<p class="alert error" role="alert">{error}</p>{/if}
+      {#if section === 'look'}
+        <div class="section-intro"><Palette size={26} /><div><h2>{t('settings.pref_look')}</h2><p>{t('settings.prefIntro_look')}</p></div></div>
+        <section class="section-card" aria-labelledby={`${uid}-theme`}><h3 id={`${uid}-theme`}>{t('settings.theme')}</h3><LookChoices part="theme" /></section>
+        <section class="section-card" aria-labelledby={`${uid}-size`}><h3 id={`${uid}-size`}>{t('settings.textSize')}</h3><p class="field-help">{t('settings.textSizeHelp')}</p><LookChoices part="size" /></section>
+        <p class="applied"><CircleCheck size={18} />{t('settings.appliedAtOnce')}</p>
+      {:else if section === 'language'}
+        <div class="section-intro"><Languages size={26} /><div><h2>{t('settings.pref_language')}</h2><p>{t('settings.prefIntro_language')}</p></div></div>
+        <section class="section-card"><LanguageChoice onerror={(message) => error = message} /></section>
+        <p class="applied"><CircleCheck size={18} />{t('settings.appliedAtOnce')}</p>
+      {:else}
+        <div class="section-intro"><UserRound size={26} /><div><h2>{t('settings.pref_account')}</h2><p>{t('settings.prefIntro_account')}</p></div></div>
+        <section class="section-card who">
+          <span class="avatar-big" aria-hidden="true">{(session.user?.displayName || session.user?.username || '?').slice(0, 1).toLocaleUpperCase()}</span>
+          <div><strong>{session.user?.displayName}</strong><span class="field-help">{t('users.username')} : <span dir="ltr">{session.user?.username}</span></span></div>
+        </section>
+        <form class="section-card" onsubmit={changePassword}>
+          <h3>{t('users.changePassword')}</h3>
+          <p class="field-help">{t('settings.passwordHelp')}</p>
+          <fieldset class="plain" disabled={pending}>
+            <input type="text" class="visually-hidden" tabindex="-1" aria-hidden="true" readonly value={session.user?.username ?? ''} autocomplete="username" />
+            <div class="form-grid">
+              <label class="field full">{t('users.currentPassword')}<input type={reveal ? 'text' : 'password'} bind:value={current} required maxlength={1024} autocomplete="current-password" /></label>
+              <label class="field">{t('users.newPassword')}<input type={reveal ? 'text' : 'password'} bind:value={next} required minlength={8} maxlength={1024} autocomplete="new-password" /><small class="field-help">{t('settings.passwordRule')}</small></label>
+              <label class="field">{t('users.confirmPassword')}<input type={reveal ? 'text' : 'password'} bind:value={confirmation} required minlength={8} maxlength={1024} autocomplete="new-password" aria-invalid={mismatch} />{#if mismatch}<small class="field-error">{t('errors.passwordMismatch')}</small>{/if}</label>
+            </div>
+            <div class="row">
+              <button type="button" onclick={() => reveal = !reveal}>{#if reveal}<EyeOff size={17} />{t('login.hidePassword')}{:else}<Eye size={17} />{t('login.showPassword')}{/if}</button>
+              <span class="spacer"></span>
+              <button type="submit" class="primary"><KeyRound size={17} />{t(pending ? 'common.saving' : 'users.changePassword')}</button>
+            </div>
+          </fieldset>
+          {#if notice}<p class="alert success" role="status">{notice}</p>{/if}
+        </form>
+      {/if}
+    </div>
+  </div>
 </div>
 
 <style>
-  .theme-options { display: flex; flex-wrap: wrap; gap: .75rem; }
-  .theme-option { display: flex; align-items: center; gap: .65rem; padding: .8rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; background: var(--surface); }
-  .theme-option.selected { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
-  .sample { font-family: var(--font-heading); font-weight: 800; line-height: 1; }
-  .sample-normal { font-size: 14px; } .sample-large { font-size: 18px; } .sample-xlarge { font-size: 23px; }
+  .page-lead { margin: -.5rem 0 1rem; font-size: 1rem; }
+  fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 1rem; }
+  .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  .section-intro :global(svg) { color: var(--primary); flex-shrink: 0; margin-top: .15rem; }
+  .applied { display: flex; align-items: center; gap: .5rem; margin: 0; color: var(--success); font-weight: 600; }
+  .who { display: flex; align-items: center; gap: 1rem; }
+  .who div { display: grid; gap: .2rem; }
+  .who strong { font-size: 1.15rem; }
+  .avatar-big { display: grid; place-items: center; width: 3.4rem; height: 3.4rem; border-radius: 50%; background: var(--primary); color: var(--surface); font: 800 1.4rem var(--font-heading); flex-shrink: 0; }
+  .field-error { color: var(--danger); font-weight: 600; font-size: .88rem; }
 </style>
