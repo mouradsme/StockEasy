@@ -1,4 +1,6 @@
 <script lang="ts">
+  import DateInput from '../lib/ui/DateInput.svelte';
+  import { displayDate } from '../lib/dates';
   import { date as formatDate, money } from '../lib/format';
   import { ChevronLeft, ChevronRight, CalendarDays, TrendingUp, Undo2, Wallet, Receipt } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -43,10 +45,9 @@
   const label = $derived.by(() => {
     const language = locale.code === 'ar' ? 'ar-DZ' : locale.code;
     const from = parse(range.from); const to = parse(range.to);
-    if (period === 'day') return new Intl.DateTimeFormat(language, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(from);
+    if (period === 'day') return `${new Intl.DateTimeFormat(language, { weekday: 'long' }).format(from)} ${displayDate(from)}`;
     if (period === 'month') return new Intl.DateTimeFormat(language, { month: 'long', year: 'numeric' }).format(from);
-    const short = new Intl.DateTimeFormat(language, { day: 'numeric', month: 'long' });
-    return t('journal.fromTo', { from: short.format(from), to: `${short.format(to)} ${to.getFullYear()}` });
+    return t('journal.fromTo', { from: displayDate(from), to: displayDate(to) });
   });
   const isCurrent = $derived(period !== 'custom' && range.from <= today && today <= range.to);
 
@@ -89,8 +90,8 @@
     </div>
     {#if period === 'custom'}
       <div class="toolbar section">
-        <label class="field">{t('common.from')}<input type="date" bind:value={customFrom} max={customTo} required /></label>
-        <label class="field">{t('common.to')}<input type="date" bind:value={customTo} min={customFrom} required /></label>
+        <label class="field">{t('common.from')}<DateInput bind:value={customFrom} max={customTo} required /></label>
+        <label class="field">{t('common.to')}<DateInput bind:value={customTo} min={customFrom} required /></label>
       </div>
     {:else}
       <div class="navigator section">

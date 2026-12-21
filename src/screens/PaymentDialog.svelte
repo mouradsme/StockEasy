@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateInput from '../lib/ui/DateInput.svelte';
   import { group } from '../lib/format';
   import { untrack } from 'svelte';
   import { Plus, Trash2, Check, CalendarClock, UserRound, UserPlus, Users } from 'lucide-svelte';
@@ -76,7 +77,7 @@
       {#if onAccount}
         {#if customerId === null}<p class="alert warning" role="alert">{t(onpickcustomer ? 'pos.onAccountPickCustomer' : 'pos.onAccountNeedsCustomer')}</p>{/if}
         <p class="field-help">{t('pos.onAccountHint')}</p>
-        <label class="field">{t('pos.dueDate')}<input type="date" bind:value={dueDate} min={today()} disabled={busy}/></label>
+        <label class="field">{t('pos.dueDate')}<DateInput bind:value={dueDate} min={today()} disabled={busy}/></label>
       {/if}
     {/if}
     {#each payments as payment, index}

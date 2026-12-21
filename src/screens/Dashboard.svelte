@@ -8,6 +8,7 @@
   import { navigate } from '../lib/router.svelte';
   import { money, quantity, compactMoney, moneyUnit as unitOf } from '../lib/format';
   import BarChart from '../lib/ui/BarChart.svelte';
+  import { dayMonth, displayDate } from '../lib/dates';
 
   interface Data {
     sales: { count: number; total: number; credits: number; net: number; average: number; margin: number; previousCount: number; previousNet: number };
@@ -56,7 +57,7 @@
     return Array.from({ length: range }, (_, index) => {
       const date = new Date(start); date.setDate(start.getDate() + index);
       const row = totals.get(iso(date));
-      return { label: date.toLocaleDateString(undefined, range > 7 ? { day: 'numeric', month: 'numeric' } : { weekday: 'short' }), detail: `${date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}${row ? ` · ${t('dashboard.salesCount', { count: row.count })}` : ''}`, value: row?.total ?? 0 };
+      return { label: range > 7 ? dayMonth(date) : date.toLocaleDateString(undefined, { weekday: 'short' }), detail: `${date.toLocaleDateString(undefined, { weekday: 'long' })} ${displayDate(date)}${row ? ` · ${t('dashboard.salesCount', { count: row.count })}` : ''}`, value: row?.total ?? 0 };
     });
   });
   const hours = $derived(data ? Array.from({ length: 24 }, (_, hour) => ({ label: String(hour), detail: `${hour}:00 – ${hour}:59 · ${t('dashboard.salesCount', { count: data!.hours.find(row => row.hour === hour)?.count ?? 0 })}`, value: data!.hours.find(row => row.hour === hour)?.total ?? 0 })).filter((_, hour, all) => hour >= 6 || all[hour].value > 0) : []);

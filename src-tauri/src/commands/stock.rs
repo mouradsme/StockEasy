@@ -27,6 +27,34 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             movement(connection, input.product_id, delta, "adjustment", None, &input.reason, session.user_id)?;
             Ok(json!({ "delta": delta }))
         }
+        "stock_batch" => {
+            // Several products at once: "set" records counted quantities, "add" adds (or removes, when negative) a quantity.
+            // The whole batch runs in the command's transaction, so it is applied entirely or not at all.
+            #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
+            struct Line { product_id: i64, qty: i64 }
+            #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
+            struct Input { mode: String, reason: String, lines: Vec<Line> }
+            let input: Input = common::decode(payload)?;
+            let setting = match input.mode.as_str() { "set" => true, "add" => false, _ => return Err(AppError::invalid("errors.invalid")) };
+            common::text(&input.reason, 2000)?;
+            if input.lines.is_empty() || input.lines.len() > 5000 { return Err(AppError::invalid("errors.invalid")); }
+            let mut seen = std::collections::HashSet::new();
+            for line in &input.lines {
+                if !seen.insert(line.product_id) { return Err(AppError::invalid("errors.invalid")); }
+                money::integer(line.qty as i128)?;
+                if setting { money::nonnegative(line.qty)?; }
+            }
+            let reason = input.reason.trim();
+            let (mut changed, mut unchanged) = (0, 0);
+            for line in &input.lines {
+                let current: i64 = connection.query_row("SELECT stock_qty FROM products WHERE id=?", [line.product_id], |row| row.get(0))?;
+                let delta = if setting { money::integer(line.qty as i128 - current as i128)? } else { line.qty };
+                if delta == 0 { unchanged += 1; continue; }
+                movement(connection, line.product_id, delta, "adjustment", None, reason, session.user_id)?;
+                changed += 1;
+            }
+            Ok(json!({ "changed": changed, "unchanged": unchanged }))
+        }
         "stock_list" => {
             #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
             struct Input { #[serde(flatten)] page: common::Page, #[serde(default)] low_only: bool, #[serde(default)] category_id: Option<i64>, #[serde(default)] status: Option<String> }

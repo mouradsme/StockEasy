@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateInput from '../lib/ui/DateInput.svelte';
   import { date as formatDate } from '../lib/format';
   import { Filter, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -50,8 +51,8 @@
     <p class="alert error" role="alert">{t('errors.denied')}</p>
   {:else}
     <form class="toolbar" onsubmit={(event) => { event.preventDefault(); void load(0, true); }}>
-      <label class="field">{t('common.from')}<input type="date" bind:value={from} max={to || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
-      <label class="field">{t('common.to')}<input type="date" bind:value={to} min={from || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
+      <label class="field">{t('common.from')}<DateInput bind:value={from} max={to || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
+      <label class="field">{t('common.to')}<DateInput bind:value={to} min={from || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
       <label class="field">{t('journal.user')} ({t('common.reference')})<input type="number" min="1" step="1" bind:value={userId} disabled={pending} onchange={() => void load(0, true)} /></label>
     </form>
     {#if error}<p class="alert error" role="alert">{error}</p>{/if}

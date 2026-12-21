@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateInput from '../../lib/ui/DateInput.svelte';
   import { tick } from 'svelte';
   import { Search, Plus, Minus, Trash2, Save, Printer, PackageCheck, HandCoins, Ban, UserPlus, Check } from 'lucide-svelte';
   import { execute } from '../../lib/api';
@@ -181,7 +182,7 @@
           {#if editable && mayEdit}<button type="button" disabled={pending} onclick={() => addingSupplier = true}><UserPlus size={18} />{t('supply.newSupplierShort')}</button>{/if}
         </div>
       </label>
-      <label class="field date-field">{t('supply.date')}<input type="date" bind:value={purchaseDate} disabled={!editable || pending} required /></label>
+      <label class="field date-field">{t('supply.date')}<DateInput bind:value={purchaseDate} disabled={!editable || pending} required /></label>
       {#if status !== 'draft'}<div class="field"><span>{t('supply.status')}</span><span class="badge big {statusTone[status]}">{t(`supply.status_${status}`)}</span>{#if receivedAt}<small class="field-help">{t('supply.receivedOn', { date: date(receivedAt) })}</small>{/if}</div>{/if}
     </div>
 

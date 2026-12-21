@@ -5,7 +5,7 @@
   import { t } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
   import { navigate, router } from '../lib/router.svelte';
-  import { money, quantity } from '../lib/format';
+  import { date as formatDate, money, quantity } from '../lib/format';
   import { toast } from '../lib/ui/toast.svelte.ts';
 
   interface DebtNote { type: 'document' | 'debt'; id: number; kind: string; number: string | null; customerId: number; customerName: string; balance: number; reason: string; days: number; dueDate: string | null }
@@ -51,7 +51,7 @@
       {#if notes?.debtCount}
         <section><h3><HandCoins size={15} />{t('notifications.debts', { count: notes.debtCount, days: notes.reminderDays })}</h3>
           <ul>{#each notes.debts.slice(0, 8) as item (`${item.type}-${item.id}`)}<li><button type="button" onclick={() => go(() => navigate('customer', { id: String(item.customerId) }))}>
-            <span class="main"><strong>{item.customerName}</strong><small>{debtLabel(item)} · {item.dueDate ? t('customers.dueOn', { date: item.dueDate }) : t('customers.days', { count: item.days })}</small></span>
+            <span class="main"><strong>{item.customerName}</strong><small>{debtLabel(item)} · {item.dueDate ? t('customers.dueOn', { date: formatDate(item.dueDate) }) : t('customers.days', { count: item.days })}</small></span>
             <span class="amount" class:we={item.balance < 0}>{item.balance < 0 ? t('notifications.weOwe') : t('notifications.theyOwe')} {money(Math.abs(item.balance))}</span>
           </button></li>{/each}</ul>
         </section>

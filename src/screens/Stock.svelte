@@ -9,11 +9,12 @@
   import { router } from '../lib/router.svelte';
   import StockAdjustDialog, { type StockProduct } from './StockAdjustDialog.svelte';
   import StockMovements from './StockMovements.svelte';
+  import StockBatch from './parts/StockBatch.svelte';
 
   type Status = 'all' | 'ok' | 'low' | 'out' | 'attention';
   type Tone = 'success' | 'warning' | 'danger';
   interface Category { id: number; name: string }
-  let tab = $state<'stock' | 'movements'>(router.params.tab === 'movements' ? 'movements' : 'stock');
+  let tab = $state<'stock' | 'movements' | 'batch'>(router.params.tab === 'movements' ? 'movements' : router.params.tab === 'batch' && can('stock.adjust') ? 'batch' : 'stock');
   let rows = $state<StockProduct[]>([]);
   let categories = $state<Category[]>([]);
   let categoryId = $state<number | null>(null);
@@ -57,8 +58,8 @@
 
 <div class="page">
   <header class="page-header"><div><h1>{t('stock.title')}</h1>{#if tab === 'stock'}<p class="muted subtitle">{t('stock.valueLine', { amount: money(value) })}</p>{/if}</div></header>
-  <nav class="tabs big-tabs" aria-label={t('stock.title')}><button type="button" class:active={tab === 'stock'} aria-current={tab === 'stock' ? 'page' : undefined} onclick={() => { tab = 'stock'; void load(); }}>{t('stock.title')}</button><button type="button" class:active={tab === 'movements'} aria-current={tab === 'movements' ? 'page' : undefined} onclick={() => tab = 'movements'}>{t('stock.movements')}</button></nav>
-  {#if tab === 'movements'}<div class="section"><StockMovements /></div>{:else}
+  <nav class="tabs big-tabs" aria-label={t('stock.title')}><button type="button" class:active={tab === 'stock'} aria-current={tab === 'stock' ? 'page' : undefined} onclick={() => { tab = 'stock'; void load(); }}>{t('stock.title')}</button><button type="button" class:active={tab === 'movements'} aria-current={tab === 'movements' ? 'page' : undefined} onclick={() => tab = 'movements'}>{t('stock.movements')}</button>{#if can('stock.adjust')}<button type="button" class:active={tab === 'batch'} aria-current={tab === 'batch' ? 'page' : undefined} onclick={() => tab = 'batch'}>{t('stock.batch')}</button>{/if}</nav>
+  {#if tab === 'movements'}<div class="section"><StockMovements /></div>{:else if tab === 'batch'}<div class="section"><StockBatch /></div>{:else}
     <div class="tone-cards section">
       <button type="button" class="tone-card success" aria-pressed={status === 'ok'} onclick={() => show('ok')}><span class="tone-icon"><CircleCheck size={24} /></span><span class="tone-text"><span>{t('stock.cardOk')}</span><strong>{counts.ok}</strong><small>{t('stock.cardHint')}</small></span></button>
       <button type="button" class="tone-card warning" aria-pressed={status === 'low' || status === 'attention'} onclick={() => show('low')}><span class="tone-icon"><TriangleAlert size={24} /></span><span class="tone-text"><span>{t('stock.cardLow')}</span><strong>{counts.low}</strong><small>{t('stock.cardHint')}</small></span></button>

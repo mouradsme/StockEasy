@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateInput from '../lib/ui/DateInput.svelte';
   import { date as formatDate, group } from '../lib/format';
   import { onMount } from 'svelte';
   import { Plus, Pencil, Check, Star, Trash2, Monitor, Unlock, Sparkles, Wallet, Lock, ArrowLeftRight, FileText, RefreshCw, ChevronLeft, ChevronRight, ArrowLeft, X, Save } from 'lucide-svelte';
@@ -187,7 +188,7 @@
     {:else if can('registers.manage')}
       <form class="toolbar section" onsubmit={(event) => { event.preventDefault(); void loadHistory(true); }}>
         <label class="field">{t('print.register')}<select bind:value={historyRegister} disabled={pending} onchange={() => void loadHistory(true)}><option value={null}>{t('common.all')}</option>{#each rows as item (item.id)}<option value={item.id}>{item.name}</option>{/each}</select></label>
-        <label class="field">{t('common.from')}<input type="date" bind:value={from} max={to || undefined} onchange={() => void loadHistory(true)} /></label><label class="field">{t('common.to')}<input type="date" bind:value={to} min={from || undefined} onchange={() => void loadHistory(true)} /></label>
+        <label class="field">{t('common.from')}<DateInput bind:value={from} max={to || undefined} onchange={() => void loadHistory(true)} /></label><label class="field">{t('common.to')}<DateInput bind:value={to} min={from || undefined} onchange={() => void loadHistory(true)} /></label>
         <button type="submit" disabled={historyLoading}>{t('common.filter')}</button>
       </form>
       {#if historyError}<p class="alert error" role="alert">{historyError}</p>{/if}

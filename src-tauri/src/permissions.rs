@@ -43,7 +43,7 @@ pub fn authorize(connection: &Connection, command: &str, payload: &Value, sessio
         }
         "save_customer" => "customers.edit",
         "stock_list" | "stock_movements" => "stock.view",
-        "stock_adjust" => "stock.adjust",
+        "stock_adjust" | "stock_batch" => "stock.adjust",
         "list_documents" => "documents.view",
         "get_document" => {
             let session = user(session)?;

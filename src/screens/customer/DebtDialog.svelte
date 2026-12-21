@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateInput from '../../lib/ui/DateInput.svelte';
   import { Save } from 'lucide-svelte';
   import { execute } from '../../lib/api';
   import { errorMessage } from '../../lib/errors';
@@ -37,7 +38,7 @@
       <button type="button" role="radio" aria-checked={draft.direction === 'theyOwe'} class:active={draft.direction === 'theyOwe'} onclick={() => draft.direction = 'theyOwe'}>{t('customers.theyOweUs')}</button>
     </div>
     <div class="field"><MoneyInput label={t('common.amount')} bind:value={draft.amount} {decimals} min={draft.settled ?? 1} /></div>
-    <label class="field">{t('common.date')}<input type="date" bind:value={draft.date} required max={today()} /></label>
+    <label class="field">{t('common.date')}<DateInput bind:value={draft.date} required max={today()} /></label>
     <label class="field full">{t('customers.debtReason')}<input bind:value={draft.reason} maxlength={500} placeholder={t('customers.debtReasonHint')} /></label>
   </div></fieldset></form>
   {#snippet footer()}

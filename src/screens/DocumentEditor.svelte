@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateInput from '../lib/ui/DateInput.svelte';
   import { group, quantity } from '../lib/format';
   import { printDocument as printStored } from '../lib/printing';
   import { onMount, untrack } from 'svelte';
@@ -361,7 +362,7 @@
       <fieldset disabled={busy}>
         <div class="form-grid">
           <label class="field">{t('documents.kind')}<select bind:value={documentKind} disabled={id !== null || !editable} required>{#each ['ticket', 'delivery', 'invoice', 'credit', 'receipt'] as item}{#if item === documentKind || (item !== 'ticket' && (item === 'receipt' ? can('stock.receive') : can('documents.create')))}<option value={item}>{t(`documents.${item}`)}</option>{/if}{/each}</select></label>
-          <label class="field">{t('documents.date')}<input type="date" bind:value={date} required disabled={!editable} /></label>
+          <label class="field">{t('documents.date')}<DateInput bind:value={date} required disabled={!editable} /></label>
           <div class="field">
             <label for="document-customer">{t('documents.customer')}</label>
             <select id="document-customer" bind:value={customerId} disabled={!commercialEditable}>

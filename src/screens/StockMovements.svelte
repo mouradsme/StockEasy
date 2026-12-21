@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateInput from '../lib/ui/DateInput.svelte';
   import { date as formatDate, quantity } from '../lib/format';
   import { onMount } from 'svelte';
   import { ChevronLeft, ChevronRight, Search, ArrowDownToLine, ArrowUpFromLine, X } from 'lucide-svelte';
@@ -56,8 +57,8 @@
   </div>
   <form class="toolbar" onsubmit={(event) => { event.preventDefault(); void load(true); }}>
     <div class="search-field grow"><Search size={18} /><input type="search" aria-label={t('stock.search')} placeholder={t('stock.search')} bind:value={query} oninput={() => void load(true)} /></div>
-    <label class="field">{t('common.from')}<input type="date" bind:value={from} max={to || undefined} onchange={() => void load(true)} /></label>
-    <label class="field">{t('common.to')}<input type="date" bind:value={to} min={from || undefined} onchange={() => void load(true)} /></label>
+    <label class="field">{t('common.from')}<DateInput bind:value={from} max={to || undefined} onchange={() => void load(true)} /></label>
+    <label class="field">{t('common.to')}<DateInput bind:value={to} min={from || undefined} onchange={() => void load(true)} /></label>
     {#if filtered}<button type="button" class="align-end" onclick={clearFilters}><X size={17} />{t('stock.clearFilters')}</button>{/if}
   </form>
   {#if categories.length}<div class="pill-row section" role="group" aria-label={t('products.category')}>

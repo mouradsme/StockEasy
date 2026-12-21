@@ -834,3 +834,33 @@ fn catalog_import_adds_only_what_is_missing() {
     let attributes = call(&state, "list_attributes", json!({}));
     assert_eq!(attributes[0]["values"], json!(["3.6", "5", "16"]));
 }
+
+#[test]
+fn stock_batch_sets_or_adds_quantities_all_or_nothing() {
+    let state = setup();
+    let first = product(&state, "B1", 100, 5000);
+    let second = product(&state, "B2", 100, 2000);
+    let third = product(&state, "B3", 100, 0);
+    let counted = call(&state, "stock_batch", json!({"mode":"set","reason":"inventaire","lines":[{"productId":first,"qty":7000},{"productId":second,"qty":2000},{"productId":third,"qty":1500}]}));
+    assert_eq!(counted, json!({"changed":2,"unchanged":1}));
+    let added = call(&state, "stock_batch", json!({"mode":"add","reason":"arrivage","lines":[{"productId":first,"qty":-1000},{"productId":second,"qty":3000}]}));
+    assert_eq!(added, json!({"changed":2,"unchanged":0}));
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, &format!("SELECT stock_qty FROM products WHERE id={first}")), 6000);
+        assert_eq!(scalar(connection, &format!("SELECT stock_qty FROM products WHERE id={second}")), 5000);
+        assert_eq!(scalar(connection, &format!("SELECT stock_qty FROM products WHERE id={third}")), 1500);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM stock_movements WHERE reason IN ('inventaire','arrivage')"), 4);
+    });
+    // One bad line refuses the whole batch: nothing before it is kept.
+    state.inspect(|connection| { connection.execute("UPDATE settings SET value='0' WHERE key='stock.allowNegative'", []).unwrap(); });
+    fail(&state, "stock_batch", json!({"mode":"add","reason":"x","lines":[{"productId":first,"qty":1000},{"productId":third,"qty":-9000}]}), "errors.insufficientStock");
+    fail(&state, "stock_batch", json!({"mode":"set","reason":"x","lines":[{"productId":first,"qty":-1}]}), "errors.invalid");
+    fail(&state, "stock_batch", json!({"mode":"set","reason":"x","lines":[{"productId":first,"qty":1},{"productId":first,"qty":2}]}), "errors.invalid");
+    fail(&state, "stock_batch", json!({"mode":"set","reason":" ","lines":[{"productId":first,"qty":1}]}), "errors.invalid");
+    fail(&state, "stock_batch", json!({"mode":"other","reason":"x","lines":[{"productId":first,"qty":1}]}), "errors.invalid");
+    state.inspect(|connection| { assert_eq!(scalar(connection, &format!("SELECT stock_qty FROM products WHERE id={first}")), 6000); });
+    add_cashier(&state, "cashier");
+    login(&state, "cashier");
+    fail(&state, "stock_batch", json!({"mode":"set","reason":"x","lines":[{"productId":first,"qty":1}]}), "stock.adjust");
+    ledger(&state);
+}

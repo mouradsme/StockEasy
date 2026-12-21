@@ -12,7 +12,7 @@ export function escapeHtml(value: unknown): string {
 function own(record: Record<string, unknown>, key: string): unknown { return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined; }
 function scalar(value: unknown): string { return typeof value === 'string' || typeof value === 'number' && Number.isFinite(value) ? String(value) : ''; }
 /** 2026-11-22 → 22/11/2026, as printed on French and Algerian forms. */
-function shortDate(value: string): string { const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return match ? `${match[3]}/${match[2]}/${match[1]}` : value; }
+function shortDate(value: string): string { const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value); return match ? `${match[3]}/${match[2]}/${match[1]}` : value; }
 function safeInteger(value: unknown): number { if (!Number.isSafeInteger(value)) throw new RangeError('errors.overflow'); return value as number; }
 
 export interface RenderOptions {
@@ -50,6 +50,7 @@ export function render(template: Template, data: PrintData, language = 'fr', opt
     if (name === 'currency') return currency;
     if (['totalHt', 'totalTax', 'totalTtc', 'paid', 'due'].includes(name)) return total(name as TotalField);
     if (name === 'kind') return title;
+    if (name === 'date') return shortDate(document.date);
     if (name === 'status') return document.status === 'draft' || document.status === 'cancelled' ? label(document.status) : '';
     return scalar(own(document as unknown as Record<string, unknown>, name));
   }
@@ -74,7 +75,7 @@ export function render(template: Template, data: PrintData, language = 'fr', opt
         const value = companyValue(field);
         return value ? `<div${field === 'name' ? ' class="company-name"' : ''}>${field === 'name' || field === 'address' ? '' : `${escapeHtml(label(field))}: `}${escapeHtml(value)}</div>` : '';
       }).join('')}</section>`;
-      case 'heading': return `<header class="heading${alignment}"><h1>${block.text === undefined ? escapeHtml(title) : interpolate(block.text)}</h1><div>${escapeHtml(label('number'))}: ${escapeHtml(document.number ?? '')}</div><div>${escapeHtml(label('date'))}: ${escapeHtml(document.date)}</div>${document.status === 'draft' || document.status === 'cancelled' ? `<strong class="document-status">${escapeHtml(label(document.status))}</strong>` : ''}</header>`;
+      case 'heading': return `<header class="heading${alignment}"><h1>${block.text === undefined ? escapeHtml(title) : interpolate(block.text)}</h1><div>${escapeHtml(label('number'))}: ${escapeHtml(document.number ?? '')}</div><div>${escapeHtml(label('date'))}: ${escapeHtml(shortDate(document.date))}</div>${document.status === 'draft' || document.status === 'cancelled' ? `<strong class="document-status">${escapeHtml(label(document.status))}</strong>` : ''}</header>`;
       case 'customer': return data.customer ? `<section class="customer"><h2>${escapeHtml(label('customer'))}</h2>${(block.fields ?? customerFields).map(field => {
         const value = customerValue(field);
         return value ? `<div>${field === 'name' || field === 'address' ? '' : `${escapeHtml(label(field === 'code' ? 'number' : field))}: `}${escapeHtml(value)}</div>` : '';

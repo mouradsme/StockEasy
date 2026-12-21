@@ -122,7 +122,7 @@
       <div class="table-wrap"><table><thead><tr><th>{t('common.description')}</th><th>{t('common.date')}</th><th>{t('customers.age')}</th><th class="numeric">{t('customers.theyOwe')}</th><th class="numeric">{t('customers.weOwe')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
         {#each detail.openItems as item (`${item.type}-${item.id}`)}{@const debt = item.type === 'debt' ? detail.debts.find(entry => entry.id === item.id) : undefined}<tr>
           <td>{itemLabel(item)}</td><td>{formatDate(item.date)}</td>
-          <td><span class="age" class:overdue={item.overdue}>{#if item.dueDate}{t('customers.dueOn', { date: item.dueDate })}{:else}{t('customers.days', { count: item.days })}{/if}</span></td>
+          <td><span class="age" class:overdue={item.overdue}>{#if item.dueDate}{t('customers.dueOn', { date: formatDate(item.dueDate) })}{:else}{t('customers.days', { count: item.days })}{/if}</span></td>
           <td class="numeric">{item.balance > 0 ? money(item.balance) : ''}</td><td class="numeric">{item.balance < 0 ? money(-item.balance) : ''}</td>
           <td><div class="actions">
             {#if item.type === 'document' && item.balance > 0 && (can('documents.create') || can('customers.debts') || can('pos.on_account'))}<button type="button" onclick={() => collect(item)}><HandCoins size={16} />{t('customers.collect')}</button>{/if}

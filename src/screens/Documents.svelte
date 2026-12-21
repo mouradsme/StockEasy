@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DateInput from '../lib/ui/DateInput.svelte';
   import { date as formatDate, group } from '../lib/format';
   import { untrack } from 'svelte';
   import { Plus, Filter, RefreshCw, ChevronLeft, ChevronRight, FolderOpen } from 'lucide-svelte';
@@ -95,8 +96,8 @@
         <label class="field search">{t('documents.search')}<input type="search" bind:value={query} oninput={() => void load(0, true)} placeholder={t('documents.search')} /></label>
         <label class="field">{t('documents.kind')}<select bind:value={filterKind} disabled={pending} onchange={() => void load(0, true)}><option value="">{t('common.all')}</option>{#each kinds as item}<option value={item}>{t(`documents.${item}`)}</option>{/each}</select></label>
         <label class="field">{t('documents.status')}<select bind:value={status} disabled={pending} onchange={() => void load(0, true)}><option value="">{t('common.all')}</option>{#each ['draft', 'validated', 'cancelled'] as item}<option value={item}>{t(`documents.${item}`)}</option>{/each}</select></label>
-        <label class="field">{t('common.from')}<input type="date" bind:value={from} max={to || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
-        <label class="field">{t('common.to')}<input type="date" bind:value={to} min={from || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
+        <label class="field">{t('common.from')}<DateInput bind:value={from} max={to || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
+        <label class="field">{t('common.to')}<DateInput bind:value={to} min={from || undefined} disabled={pending} onchange={() => void load(0, true)} /></label>
       </form>
       {#if error}<p class="alert error" role="alert">{error}</p>{/if}
       {#if pending}<p role="status">{t('common.loading')}</p>{/if}
