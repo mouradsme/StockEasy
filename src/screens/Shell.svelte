@@ -92,7 +92,8 @@
     </nav>
     <div class="sidebar-footer">
       <div class="user-chip"><span class="avatar" aria-hidden="true">{initials}</span><span class="user-meta"><strong class="truncate">{session.user?.displayName}</strong><small class="truncate">{session.user?.username}</small></span></div>
-      <button class="ghost logout" title={collapsed ? t('common.logout') : undefined} onclick={signOut} disabled={loggingOut}><LogOut size={18}/><span class="nav-label">{t('common.logout')}</span></button>
+      <!-- Without sign-in the app always opens as the owner, so there is nothing to sign out of. -->
+      {#if setting('auth.required', '1') !== '0'}<button class="ghost logout" title={collapsed ? t('common.logout') : undefined} onclick={signOut} disabled={loggingOut}><LogOut size={18}/><span class="nav-label">{t('common.logout')}</span></button>{/if}
       <button class="ghost collapse-toggle" aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')} title={t(collapsed ? 'nav.expand' : 'nav.collapse')} aria-expanded={!collapsed} onclick={toggleSidebar}>{#if collapsed}<PanelLeftOpen size={18}/>{:else}<PanelLeftClose size={18}/><span class="nav-label">{t('nav.collapse')}</span>{/if}</button>
     </div>
   </aside>

@@ -24,7 +24,15 @@ pub struct ProductInput {
     pub category_id: Option<i64>, pub barcodes: Vec<String>, pub prices: Vec<ProductPrice>,
     pub initial_stock: Option<i64>,
     #[serde(default)] pub supplier_id: Option<i64>,
+    #[serde(default)] pub brand_id: Option<i64>,
+    #[serde(default)] pub parent_id: Option<i64>,
+    /// Attribute values of the product; None keeps the stored ones.
+    #[serde(default)] pub attributes: Option<Vec<ProductAttribute>>,
 }
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductAttribute { pub attribute_id: i64, pub value: String }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,7 +40,8 @@ pub struct ProductRow {
     pub id: i64, pub sku: String, pub name: String, pub unit: String,
     pub tax_rate: i64, pub cost: i64, pub stock_qty: i64, pub min_stock: i64,
     pub active: bool, pub category_id: Option<i64>, pub supplier_id: Option<i64>,
-    pub prices: Vec<ProductPrice>, pub barcodes: Vec<String>,
+    pub brand_id: Option<i64>, pub parent_id: Option<i64>, pub variant_count: i64,
+    pub prices: Vec<ProductPrice>, pub barcodes: Vec<String>, pub attributes: Vec<ProductAttribute>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -40,6 +49,8 @@ pub struct ProductRow {
 pub struct LineInput {
     pub product_id: i64, pub qty: i64, pub unit_price: i64,
     pub discount: i64, pub tax_rate: Option<i64>,
+    /// Extra text printed after the product name, such as "462 Pcs × 4.50".
+    #[serde(default)] pub detail: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -55,6 +66,7 @@ pub struct DocumentLine {
     pub id: i64, pub product_id: i64, pub sku: String, pub name: String, pub unit: String,
     pub qty: i64, pub unit_price: i64, pub tax_rate: i64, pub discount: i64,
     pub total_ht: i64, pub total_tax: i64, pub total_ttc: i64,
+    pub detail: String,
 }
 
 #[derive(Debug, Serialize)]

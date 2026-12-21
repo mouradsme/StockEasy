@@ -26,10 +26,15 @@ pub fn authorize(connection: &Connection, command: &str, payload: &Value, sessio
     let need = match command {
         "setup_status" | "list_login_users" | "create_first_admin" | "login" | "session" => return Ok(()),
         "logout" | "change_own_password" | "set_own_language" | "get_settings" | "list_categories" | "list_price_levels"
-        | "search_products" | "lookup_barcode" | "list_customers" | "get_customer" | "list_registers" | "register_current" | "list_templates" => "",
-        "list_users" | "save_user" | "list_roles" | "save_role" | "delete_role" => "users.manage",
+        | "search_products" | "lookup_barcode" | "list_brands" | "list_attributes" | "list_customers" | "get_customer" | "list_registers" | "register_current" | "list_templates" => "",
+        "list_users" | "save_user" | "list_roles" | "save_role" | "delete_role" | "set_login_required" => "users.manage",
         "save_settings" => "settings.edit",
-        "save_category" | "delete_category" | "save_product" => "products.edit",
+        "save_category" | "delete_category" | "save_product" | "save_brand" | "delete_brand" | "save_attribute" | "delete_attribute" | "generate_variants" | "import_catalog" => "products.edit",
+        "apply_parent_prices" => {
+            let session = user(session)?;
+            require(session, "products.edit")?;
+            return require(session, "prices.edit");
+        }
         "save_price_level" | "delete_price_level" => "prices.edit",
         "delete_product" => "products.delete",
         "get_product" => {

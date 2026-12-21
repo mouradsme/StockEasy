@@ -24,13 +24,13 @@ export function validateTemplate(input: unknown): Template {
   const value = record(input);
   keys(value, ['version', 'paper', 'margins', 'blocks']);
   if (value.version !== undefined && value.version !== 1) invalid();
-  if (value.paper !== 'A4' && value.paper !== '80mm') invalid();
+  if (value.paper !== 'A4' && value.paper !== 'A5' && value.paper !== '80mm') invalid();
   const margins = record(value.margins);
   keys(margins, ['top', 'right', 'bottom', 'left']);
   for (const side of ['top', 'right', 'bottom', 'left']) {
     if (typeof margins[side] !== 'number' || !Number.isSafeInteger(margins[side]) || margins[side] < 0 || margins[side] > 40) invalid();
   }
-  if (Number(margins.left) + Number(margins.right) >= (value.paper === 'A4' ? 190 : 60)) invalid();
+  if (Number(margins.left) + Number(margins.right) >= (value.paper === '80mm' ? 60 : 190)) invalid();
   if (!Array.isArray(value.blocks) || !value.blocks.length || value.blocks.length > 64) invalid();
   for (const raw of value.blocks) {
     const block = record(raw);
@@ -39,7 +39,12 @@ export function validateTemplate(input: unknown): Template {
       case 'company': keys(block, ['type', 'fields', 'align']); if (block.fields !== undefined) selection(block.fields, companyFields); break;
       case 'customer': keys(block, ['type', 'fields']); if (block.fields !== undefined) selection(block.fields, customerFields); break;
       case 'heading': keys(block, ['type', 'text', 'align']); if (block.text !== undefined) text(block.text); break;
-      case 'lines': keys(block, ['type', 'columns']); if (block.columns !== undefined) selection(block.columns, lineColumns); break;
+      case 'lines':
+        keys(block, ['type', 'columns', 'framed']);
+        if (block.columns !== undefined) selection(block.columns, lineColumns);
+        if (block.framed !== undefined && typeof block.framed !== 'boolean') invalid();
+        break;
+      case 'party': case 'balance': case 'summary': keys(block, ['type']); break;
       case 'totals':
         keys(block, ['type', 'fields', 'words']);
         if (block.fields !== undefined) selection(block.fields, totalFields);

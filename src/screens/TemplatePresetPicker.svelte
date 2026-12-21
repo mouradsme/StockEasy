@@ -45,8 +45,8 @@
       </button>
     </li>
     {#each visible as preset (preset.id)}
-      {@const width = (preset.template.paper === 'A4' ? 210 : 80) * mm}
-      {@const scale = preset.template.paper === 'A4' ? thumbWidth / width : 150 / width}
+      {@const width = (preset.template.paper === '80mm' ? 80 : 210) * mm}
+      {@const scale = preset.template.paper === '80mm' ? 150 / width : thumbWidth / width}
       <li>
         <button type="button" class="card" onclick={() => choose(preset)}>
           <span class="thumb" aria-hidden="true">
@@ -57,7 +57,7 @@
             <small>{t(`templates.presets.${preset.id}.description`)}</small>
             <span class="tags">
               <span class="badge">{kindLabel(preset.kind)}</span>
-              <span class="badge">{#if preset.template.paper === 'A4'}<FileText size={12} />{t('templates.a4')}{:else}<Receipt size={12} />{t('templates.receipt')}{/if}</span>
+              <span class="badge">{#if preset.template.paper !== '80mm'}<FileText size={12} />{t(preset.template.paper === 'A5' ? 'templates.a5' : 'templates.a4')}{:else}<Receipt size={12} />{t('templates.receipt')}{/if}</span>
             </span>
           </span>
         </button>

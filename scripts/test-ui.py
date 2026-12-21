@@ -88,6 +88,8 @@ def run(url, executable):
             """)
             try:
                 page.goto(url)
+                expect(page.get_by_role("heading", name=text("setup", "howTitle"))).to_be_visible()  # first: with or without sign-in
+                page.get_by_role("button", name=text("setup", "accountsMode")).click()
                 expect(page.get_by_role("heading", name=text("setup", "administrator"))).to_be_visible()
                 page.screenshot(path=str(OUTPUT / "setup.png"), full_page=True)
                 password = secrets.token_urlsafe(20)
@@ -111,6 +113,8 @@ def run(url, executable):
                 expect(wizard.get_by_role("switch", name=text("settings", "autoRegister"))).to_be_checked()
                 page.wait_for_timeout(400)
                 page.screenshot(path=str(OUTPUT / "wizard-till.png"))
+                wizard.get_by_role("button", name=text("common", "next"), exact=True).click()
+                expect(wizard.get_by_role("heading", name=text("wizard", "title_catalog"), exact=True)).to_be_visible()
                 wizard.get_by_role("button", name=text("common", "next"), exact=True).click()
                 wizard.get_by_role("button", name=text("common", "next"), exact=True).click()
                 wizard.get_by_role("button", name=text("wizard", "finish"), exact=True).click()

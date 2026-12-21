@@ -3,6 +3,8 @@ import { defaultTemplate } from './defaults';
 import { fields } from './fields';
 import { render } from './render';
 import { sampleData } from './sample';
+import { presetTemplate } from './presets';
+import { printText } from './translations';
 import { parseTemplate, serializeTemplate, validateTemplate } from './schema';
 import type { Template } from './types';
 
@@ -99,5 +101,23 @@ describe('template schema', () => {
     expect(html).toContain('class="empty-block" data-block="2">&lt;Customer&gt;</section>');
     data.company = { 'currency.decimals': '2' };
     expect(render(template, data, 'en', { annotate: true })).toContain('class="empty-block" data-block="0">Company</section>');
+  });
+});
+
+describe('customer slip', () => {
+  it('prints client, date, balance, number, line details, item count and the boxed amount to pay on A5 landscape', () => {
+    const data = sampleData('ticket', 'fr');
+    data.document.number = '269';
+    data.document.date = '2026-11-22';
+    data.document.lines[0].detail = '462Pcs';
+    const html = render(presetTemplate('ticketClient')!, data, 'fr');
+    expect(html).toContain('A5 landscape');
+    expect(html).toContain('22/11/2026');
+    expect(html).toContain('Solde');
+    expect(html).toContain('119.00 DA');
+    expect(html).toContain('>269<');
+    expect(html).toContain(`${printText('sampleProduct', 'fr')} 462Pcs`);
+    expect(html).toContain('Nombre d’articles : 1');
+    expect(html).toContain('Net à payer');
   });
 });

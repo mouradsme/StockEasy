@@ -69,7 +69,7 @@ fn add_cashier(state: &State, username: &str) -> i64 {
 #[test]
 fn migration_and_setup_are_atomic_without_default_credentials() {
     let state = State::memory().unwrap();
-    assert_eq!(call(&state, "setup_status", json!({})), json!({ "needsAdmin": true }));
+    assert_eq!(call(&state, "setup_status", json!({})), json!({ "needsAdmin": true, "loginRequired": true }));
     assert!(call(&state, "session", json!({})).is_null());
     fail(&state, "get_settings", json!({}), "errors.unauthenticated");
     fail(&state, "invented_handler", json!({}), "errors.unknownCommand");
@@ -761,4 +761,76 @@ fn login_dropdown_lists_active_users_without_secrets() {
     call(&state, "create_first_admin", setup_payload());
     let users = call(&state, "list_login_users", json!({}));
     assert_eq!(users, json!([{ "username": "admin", "displayName": "Administrator" }]));
+}
+
+#[test]
+fn shop_without_sign_in_opens_into_owner_account_until_sign_in_is_required() {
+    let state = State::memory().unwrap();
+    let mut payload = setup_payload();
+    payload["password"] = json!("");
+    payload["requireLogin"] = json!(false);
+    call(&state, "create_first_admin", payload);
+    assert_eq!(call(&state, "setup_status", json!({}))["loginRequired"], json!(false));
+    // No login call: the owner is signed in by itself, even after a sign-out.
+    assert_eq!(call(&state, "session", json!({}))["username"], json!("admin"));
+    call(&state, "logout", json!({}));
+    assert_eq!(call(&state, "session", json!({}))["username"], json!("admin"));
+    // The passwordless account cannot be signed into, and settings cannot flip sign-in behind users.manage.
+    fail(&state, "login", json!({ "username": "admin", "password": "" }), "errors.invalidCredentials");
+    fail(&state, "save_settings", json!({ "values": { "auth.required": "1" } }), "users.manage");
+    fail(&state, "set_login_required", json!({ "required": true }), "errors.passwordRequired");
+    call(&state, "set_login_required", json!({ "required": true, "password": "test-secret-123" }));
+    call(&state, "logout", json!({}));
+    assert_eq!(call(&state, "session", json!({})), Value::Null);
+    login(&state, "admin");
+}
+
+#[test]
+fn variants_are_generated_once_per_combination_and_sold_like_products() {
+    let state = setup();
+    let thickness = call(&state, "save_attribute", json!({ "name": "Epaisseur", "unit": "mm", "values": ["5", "12"] }))["id"].as_i64().unwrap();
+    let face = call(&state, "save_attribute", json!({ "name": "Faces", "values": ["1F", "2F"] }))["id"].as_i64().unwrap();
+    let brand = call(&state, "save_brand", json!({ "name": "BLANCO" }))["id"].as_i64().unwrap();
+    let mut input = product_input("MDF", 1000, 0);
+    input["initialStock"] = Value::Null;
+    let parent = call(&state, "save_product", input)["id"].as_i64().unwrap();
+    let axes = json!([{ "attributeId": thickness, "values": ["5", "12"] }, { "attributeId": face, "values": ["1F", "2F"] }]);
+    assert_eq!(call(&state, "generate_variants", json!({ "productId": parent, "axes": axes, "brandIds": [brand] }))["created"], json!(4));
+    assert_eq!(call(&state, "generate_variants", json!({ "productId": parent, "axes": axes, "brandIds": [brand] }))["created"], json!(0));
+    let variants = call(&state, "search_products", json!({ "parentId": parent, "limit": 50 }));
+    assert_eq!(variants["total"], json!(4));
+    let first = &variants["rows"][0];
+    assert_eq!(first["brandId"], json!(brand));
+    assert_eq!(first["prices"], json!([{ "priceLevelId": 1, "price": 1000 }]));
+    assert!(first["name"].as_str().unwrap().ends_with("BLANCO"));
+    // The till lists the variants, not the item they belong to.
+    let sellable = call(&state, "search_products", json!({ "query": "MDF", "sellable": true, "limit": 50 }));
+    assert_eq!(sellable["total"], json!(4));
+    assert_eq!(call(&state, "get_product", json!({ "id": parent }))["variantCount"], json!(4));
+    fail(&state, "delete_product", json!({ "id": parent }), "errors.productHasVariants");
+    // A line keeps its detail text for printing.
+    let variant = first["id"].as_i64().unwrap();
+    let id = call(&state, "save_document", json!({ "kind": "delivery", "date": "2026-01-02", "priceLevelId": 1, "discount": 0, "lines": [{ "productId": variant, "qty": 2079000, "unitPrice": 1000, "discount": 0, "detail": "462 Pcs × 4.50" }] }))["id"].as_i64().unwrap();
+    assert_eq!(call(&state, "get_document", json!({ "id": id }))["lines"][0]["detail"], json!("462 Pcs × 4.50"));
+}
+
+#[test]
+fn catalog_import_adds_only_what_is_missing() {
+    let state = setup();
+    let catalog = json!({
+        "brands": ["SONOMA", "BLANCO"],
+        "attributes": [{ "name": "Epaisseur", "unit": "mm" }, { "name": "Longueur", "unit": "cm" }],
+        "categories": [
+            { "name": "CTP", "unit": "pièce", "items": [{ "name": "CTP", "attributes": [{ "attribute": "Epaisseur", "values": ["3.6", "5"] }] }] },
+            { "name": "Milaminé", "unit": "pièce", "items": [{ "name": "Milaminé", "attributes": [{ "attribute": "Epaisseur", "values": ["16"] }], "brands": ["SONOMA", "BLANCO", "BAROQUE"] }] },
+            { "name": "Bois Rouge", "unit": "m linéaire", "qtyFormula": "Pieces * Longueur / 100", "items": [{ "name": "Bois Rouge", "attributes": [{ "attribute": "Longueur", "values": ["450", "480"] }] }] }
+        ]
+    });
+    let first = call(&state, "import_catalog", catalog.clone());
+    assert_eq!(first, json!({ "brands": 3, "categories": 3, "items": 3, "variants": 7 }));
+    assert_eq!(call(&state, "import_catalog", catalog), json!({ "brands": 0, "categories": 0, "items": 0, "variants": 0 }));
+    let categories = call(&state, "list_categories", json!({}));
+    assert!(categories.as_array().unwrap().iter().any(|category| category["qtyFormula"] == json!("Pieces * Longueur / 100")));
+    let attributes = call(&state, "list_attributes", json!({}));
+    assert_eq!(attributes[0]["values"], json!(["3.6", "5", "16"]));
 }

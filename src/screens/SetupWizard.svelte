@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { Sparkles, Store, Coins, ShoppingBasket, Printer, Palette, PartyPopper, ArrowLeft, ArrowRight, Check, X, RefreshCw, Package } from 'lucide-svelte';
+  import { Sparkles, Store, Coins, ShoppingBasket, Printer, Palette, PartyPopper, ArrowLeft, ArrowRight, Check, X, RefreshCw, Package, Trees } from 'lucide-svelte';
+  import ImportCatalogDialog from './parts/ImportCatalogDialog.svelte';
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -19,6 +20,7 @@
     { id: 'shop', icon: Store },
     { id: 'money', icon: Coins },
     { id: 'selling', icon: ShoppingBasket },
+    { id: 'catalog', icon: Trees },
     { id: 'printing', icon: Printer },
     { id: 'look', icon: Palette },
     { id: 'done', icon: PartyPopper },
@@ -32,6 +34,8 @@
   let pending = $state(false);
   let error = $state('');
   let printers = $state<PrinterInfo[]>([]);
+  let importing = $state(false);
+  let imported = $state(false);
   const step = $derived(steps[index]);
   // Progress counts only the question steps, not the welcome and final screens.
   const questions = steps.length - 2;
@@ -76,6 +80,7 @@
   }
 </script>
 
+<ImportCatalogDialog bind:open={importing} ondone={() => imported = true} />
 <dialog bind:this={element} class="wizard" aria-labelledby={`${uid}-title`} oncancel={(event) => { event.preventDefault(); void later(); }}>
   <header class="wizard-head">
     <div class="wizard-brand"><Sparkles size={20} />{t('wizard.title')}</div>
@@ -121,6 +126,12 @@
         <ToggleRow label={t('settings.autoRegister')} help={t('settings.autoRegisterHelp')} bind:checked={flag('registers.auto'), setFlag('registers.auto')} />
         <ToggleRow label={t('settings.autoPrintTicket')} help={t('settings.autoPrintTicketHelp')} bind:checked={flag('pos.autoPrint'), setFlag('pos.autoPrint')} />
         <ToggleRow label={t('settings.useBarcodes')} help={t('settings.useBarcodesHelp')} bind:checked={flag('products.useBarcodes'), setFlag('products.useBarcodes')} />
+      </div>
+    {:else if step.id === 'catalog'}
+      <div class="stack">
+        {#if can('products.edit')}<div><button type="button" onclick={() => importing = true}><Trees size={18} />{t('products.importCatalog')}</button></div>{/if}
+        {#if imported}<p class="alert success" role="status">{t('wizard.catalogImported')}</p>{/if}
+        <p class="field-help">{t('wizard.catalogNote')}</p>
       </div>
     {:else if step.id === 'printing'}
       <div class="stack">

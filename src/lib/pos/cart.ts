@@ -3,16 +3,26 @@ import { integer, lineTotals, roundDiv } from '../money';
 export interface Product {
   id: number; sku: string; name: string; unit: string; taxRate: number; stockQty: number;
   prices: { priceLevelId: number; price: number }[];
+  categoryId?: number | null; attributes?: { attributeId: number; value: string }[];
 }
 export interface CartLine {
+  /** Identifies the line on screen: one product can have several lines when each carries its own detail. */
+  key: number;
   productId: number; name: string; sku: string; unit: string; qty: number; unitPrice: number; taxRate: number; discount: number;
+  /** Printed after the name, such as the pieces behind a quantity computed by a formula. */
+  detail?: string;
 }
-export function addProduct(lines: CartLine[], product: Product, priceLevelId: number): CartLine[] {
+let nextKey = 1;
+/**
+ * Adds one unit of a product, or adds to the line already holding it. A computed quantity (with its detail text)
+ * always gets a line of its own.
+ */
+export function addProduct(lines: CartLine[], product: Product, priceLevelId: number, computed?: { qty: number; detail: string }): CartLine[] {
   const price = product.prices.find(item => item.priceLevelId === priceLevelId);
   if (!price) throw new Error('errors.priceMissing');
-  const previous = lines.find(line => line.productId === product.id);
+  const previous = computed ? undefined : lines.find(line => line.productId === product.id && !line.detail);
   if (previous) return lines.map(line => line === previous ? { ...line, qty: integer(BigInt(line.qty) + 1000n) } : line);
-  return [...lines, { productId: product.id, name: product.name, sku: product.sku, unit: product.unit, qty: 1000, unitPrice: price.price, taxRate: product.taxRate, discount: 0 }];
+  return [...lines, { key: nextKey++, productId: product.id, name: product.name, sku: product.sku, unit: product.unit, qty: computed?.qty ?? 1000, unitPrice: price.price, taxRate: product.taxRate, discount: 0, ...(computed?.detail ? { detail: computed.detail } : {}) }];
 }
 export function cartTotals(lines: CartLine[], discount: number) {
   if (!Number.isSafeInteger(discount) || discount < 0 || discount > 10000) throw new Error('errors.invalid');

@@ -50,7 +50,7 @@
     if (busy || !ready) return;
     busy = true; error = '';
     try {
-      const result = await execute<SaleResult>('pos_checkout', { sessionId, priceLevelId, customerId, discount, lines:lines.map(line => ({ productId:line.productId,qty:line.qty,unitPrice:line.unitPrice,discount:line.discount })), payments:payments.filter(payment => payment.amount > 0), onAccount, dueDate:onAccount && dueDate ? dueDate : null });
+      const result = await execute<SaleResult>('pos_checkout', { sessionId, priceLevelId, customerId, discount, lines:lines.map(line => ({ productId:line.productId,qty:line.qty,unitPrice:line.unitPrice,discount:line.discount,detail:line.detail ?? null })), payments:payments.filter(payment => payment.amount > 0), onAccount, dueDate:onAccount && dueDate ? dueDate : null });
       open = false;
       oncomplete(result);
     } catch (cause) { error = errorMessage(cause); }

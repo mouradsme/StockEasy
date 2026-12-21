@@ -11,6 +11,8 @@ export function escapeHtml(value: unknown): string {
 
 function own(record: Record<string, unknown>, key: string): unknown { return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined; }
 function scalar(value: unknown): string { return typeof value === 'string' || typeof value === 'number' && Number.isFinite(value) ? String(value) : ''; }
+/** 2026-11-22 → 22/11/2026, as printed on French and Algerian forms. */
+function shortDate(value: string): string { const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); return match ? `${match[3]}/${match[2]}/${match[1]}` : value; }
 function safeInteger(value: unknown): number { if (!Number.isSafeInteger(value)) throw new RangeError('errors.overflow'); return value as number; }
 
 export interface RenderOptions {
@@ -59,6 +61,7 @@ export function render(template: Template, data: PrintData, language = 'fr', opt
   const columnLabels: Record<LineColumn, string> = { sku: 'sku', name: 'label', qty: 'qty', unit: 'unit', unitPrice: 'unitPrice', discount: 'discount', taxRate: 'taxRate', totalHt: 'ht', totalTax: 'tax', totalTtc: 'ttc' };
   function lineValue(line: PrintData['document']['lines'][number], column: LineColumn): string {
     if (column === 'qty') return fixed(safeInteger(line.qty), 3);
+    if (column === 'name') return line.detail ? `${scalar(line.name)} ${scalar(line.detail)}` : scalar(line.name);
     if (column === 'discount' || column === 'taxRate') return `${fixed(safeInteger(line[column]), 2)}%`;
     if (['unitPrice', 'totalHt', 'totalTax', 'totalTtc'].includes(column)) return money(line[column]);
     return scalar(line[column]);
@@ -78,13 +81,19 @@ export function render(template: Template, data: PrintData, language = 'fr', opt
       }).join('')}</section>` : '';
       case 'lines': {
         const columns: LineColumn[] = block.columns ?? ['name', 'qty', 'unitPrice', 'totalTtc'];
-        return `<table class="lines"><thead><tr>${columns.map(column => `<th scope="col">${escapeHtml(label(columnLabels[column]))}</th>`).join('')}</tr></thead><tbody>${document.lines.map(line => `<tr>${columns.map(column => `<td${['sku', 'name', 'unit'].includes(column) ? '' : ' class="number"'}>${escapeHtml(lineValue(line, column))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        return `<table class="lines${block.framed ? ' framed' : ''}"><thead><tr>${columns.map(column => `<th scope="col"${column === 'name' ? ' class="col-name"' : ''}>${escapeHtml(label(columnLabels[column]))}</th>`).join('')}</tr></thead><tbody>${document.lines.map(line => `<tr>${columns.map(column => `<td${['sku', 'name', 'unit'].includes(column) ? '' : ' class="number"'}>${escapeHtml(lineValue(line, column))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
       }
       case 'totals': {
         const selectedFields: TotalField[] = block.fields ?? ['totalHt', 'totalTax', 'totalTtc', 'paid', 'due'];
         return `<section class="totals"><dl>${selectedFields.map(field => `<div${field === 'totalTtc' ? ' class="grand-total"' : ''}><dt>${escapeHtml(label(field))}</dt><dd class="number">${escapeHtml(total(field))}</dd></div>`).join('')}</dl>${block.words ? `<p class="words">${escapeHtml(label('amountInWords'))}: ${escapeHtml(amountWords())}</p>` : ''}</section>`;
       }
       case 'text': return `<section class="text${alignment}">${interpolate(block.content)}</section>`;
+      case 'party': return `<section class="party"><div><div class="party-label">${escapeHtml(label('customer'))} :</div><strong class="party-name">${escapeHtml(customerValue('name'))}</strong></div><div>${escapeHtml(label('date'))} : ${escapeHtml(shortDate(document.date))}</div></section>`;
+      case 'balance': {
+        const balance = data.customer ? own(data.customer, 'balance') : undefined;
+        return `<section class="balance"><div>${typeof balance === 'number' ? `<strong>${escapeHtml(label('balance'))} : </strong><mark class="balance-amount">${escapeHtml(money(balance))}</mark>` : ''}</div><strong class="balance-number">${escapeHtml(document.number ?? '')}</strong></section>`;
+      }
+      case 'summary': return `<section class="summary"><div>${escapeHtml(label('itemCount'))} : ${document.lines.length}</div><div class="net"><span class="net-label">${escapeHtml(label('netToPay'))}</span><span class="net-amount number">${escapeHtml(money(document.totalTtc))}</span></div></section>`;
       case 'footer': return `<footer class="footer${alignment}">${block.content === undefined ? escapeHtml(label('thankYou')) : interpolate(block.content)}</footer>`;
     }
   }
@@ -97,11 +106,11 @@ export function render(template: Template, data: PrintData, language = 'fr', opt
   }
 
   const { top, right, bottom, left } = checked.margins;
-  const width = checked.paper === 'A4' ? 210 : 80;
+  const width = checked.paper === '80mm' ? 80 : 210;
   const css = `
-    @page { size: ${checked.paper === 'A4' ? 'A4' : 'auto'}; margin: ${top}mm ${right}mm ${bottom}mm ${left}mm; }
+    @page { size: ${checked.paper === 'A4' ? 'A4' : checked.paper === 'A5' ? 'A5 landscape' : 'auto'}; margin: ${top}mm ${right}mm ${bottom}mm ${left}mm; }
     * { box-sizing: border-box; } html { color: rgb(0 0 0); background: rgb(255 255 255); }
-    body { font-family: Arial, Tahoma, sans-serif; font-size: ${checked.paper === 'A4' ? 11 : 10}pt; line-height: 1.4; width: ${width - left - right}mm; max-width: 100%; margin: 0 auto; overflow-wrap: anywhere; }
+    body { font-family: Arial, Tahoma, sans-serif; font-size: ${checked.paper === '80mm' ? 10 : 11}pt; line-height: 1.4; width: ${width - left - right}mm; max-width: 100%; margin: 0 auto; overflow-wrap: anywhere; }
     section, header, footer { margin-block: 0 4mm; } h1 { font-size: 16pt; margin: 0 0 2mm; } h2 { font-size: 11pt; margin: 0 0 1mm; }
     .company-name { font-size: 14pt; font-weight: bold; } .company, .customer, .text, .footer { white-space: pre-wrap; }
     .align-left { text-align: left; } .align-center { text-align: center; } .align-right { text-align: right; }
@@ -111,6 +120,11 @@ export function render(template: Template, data: PrintData, language = 'fr', opt
     .number { text-align: end; font-variant-numeric: tabular-nums; unicode-bidi: isolate; }
     dl { margin: 0; } dl > div { display: flex; justify-content: space-between; gap: 3mm; padding-block: 1mm; } dt, dd { margin: 0; }
     .totals { break-inside: avoid; } .grand-total { font-weight: bold; border-top: .3mm solid rgb(0 0 0); }
+    table.framed { border: .3mm solid rgb(0 0 0); } table.framed th { border: .3mm solid rgb(0 0 0); text-align: center; } table.framed td { border-bottom: 0; padding-block: .6mm; } table.framed .col-name { width: 34%; }
+    .party { display: flex; justify-content: space-between; align-items: end; border-top: .2mm solid rgb(120 120 120); padding-top: 1mm; } .party-label { font-size: 10pt; } .party-name { font-size: 13pt; }
+    .balance { display: flex; justify-content: space-between; align-items: end; margin-top: 10mm; } .balance-amount { background: rgb(240 255 80); padding: .3mm 1mm; font-weight: bold; } .balance-number { font-size: 12pt; }
+    .summary { display: flex; justify-content: space-between; align-items: center; gap: 4mm; break-inside: avoid; } .net { display: flex; gap: 4mm; }
+    .net-label, .net-amount { border: .4mm solid rgb(0 0 0); padding: 1mm 3mm; font-weight: bold; font-size: 13pt; } .net-label { min-width: 45mm; } .net-amount { min-width: 45mm; text-align: end; }
     .words { margin-block: 3mm; } .footer { font-size: 9pt; } .document-status { display: block; border: .3mm solid rgb(0 0 0); padding: 1mm; }
     @media screen { body { padding-block: 5mm; } }
   ` + (options.annotate ? `

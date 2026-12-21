@@ -22,4 +22,12 @@ describe('cart', () => {
     expect(cartTotals([], 0).ttc).toBe(0);
     expect(() => cartTotals(lines, 10001)).toThrow();
   });
+});describe('computed quantities', () => {
+  it('get a line of their own with their detail', () => {
+    const lines = addProduct(addProduct([], product, 1), product, 1, { qty: 2_079_000, detail: '462 Pcs × 450' });
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatchObject({ qty: 2_079_000, detail: '462 Pcs × 450' });
+    expect(addProduct(lines, product, 1)[0].qty).toBe(2000);
+    expect(new Set(lines.map(line => line.key)).size).toBe(2);
+  });
 });

@@ -23,8 +23,12 @@ impl State {
         let mut inner = self.inner.lock().map_err(|_| AppError::internal())?;
         let mut next_session = inner.session_id;
         let transaction = inner.connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let session = commands::users::load_session(&transaction, next_session)?;
-        if session.is_none() { next_session = None; }
+        let mut session = commands::users::load_session(&transaction, next_session)?;
+        if session.is_none() {
+            // Without sign-in, every request runs as the owner's account (signing out is not offered).
+            next_session = if command == "logout" { None } else { commands::users::auto_user(&transaction)? };
+            session = commands::users::load_session(&transaction, next_session)?;
+        }
         permissions::authorize(&transaction, command, &payload, session.as_ref())?;
         let result = dispatch::dispatch(&transaction, command, &payload, session.as_ref(), &mut next_session)?;
         common::check_numbers(&result)?;

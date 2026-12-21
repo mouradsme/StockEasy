@@ -29,7 +29,18 @@ fn hash(password: &str) -> Result<String> {
         .map(|hash| hash.to_string()).map_err(|_| AppError::internal())
 }
 
+/// Whether the app opens without sign-in, and the account it opens into.
+pub fn auto_user(connection: &Connection) -> Result<Option<i64>> {
+    let setting = |key: &str| connection.query_row("SELECT value FROM settings WHERE key=?", [key], |row| row.get::<_, String>(0)).optional();
+    if setting("auth.required")?.as_deref() != Some("0") { return Ok(None); }
+    let Some(id) = setting("auth.ownerId")?.and_then(|value| value.parse::<i64>().ok()) else { return Ok(None); };
+    let active: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND active=1)", [id], |row| row.get(0))?;
+    Ok(active.then_some(id))
+}
+
 fn verify(password: &str, encoded: &str) -> Result<()> {
+    // An account created for the no-sign-in mode has no password and can never be signed into.
+    if encoded.is_empty() { return Err(AppError::new("unauthenticated", "errors.invalidCredentials")); }
     if password.len() > 1024 { return Err(AppError::new("unauthenticated", "errors.invalidCredentials")); }
     let parsed = PasswordHash::new(encoded).map_err(|_| AppError::internal())?;
     Argon2::default().verify_password(password.as_bytes(), &parsed)
@@ -45,9 +56,13 @@ fn protect_admin(connection: &Connection) -> Result<()> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Setup {
-    username: String, display_name: String, password: String, language: String,
+    username: String, display_name: String, #[serde(default)] password: String, language: String,
+    /// false: no sign-in, the app opens straight into this account.
+    #[serde(default = "yes")] require_login: bool,
     admin_role: String, cashier_role: String, price_levels: Vec<String>, register_name: String,
 }
+
+fn yes() -> bool { true }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,7 +82,7 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
     match command {
         "setup_status" => {
             let count: i64 = connection.query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))?;
-            Ok(json!({ "needsAdmin": count == 0 }))
+            Ok(json!({ "needsAdmin": count == 0, "loginRequired": auto_user(connection)?.is_none() }))
         }
         // Names shown in the sign-in dropdown: active accounts only, nothing secret.
         "list_login_users" => Ok(json!(common::rows(connection, "SELECT username,display_name AS displayName FROM users WHERE active=1 ORDER BY display_name COLLATE NOCASE,username", [])?)),
@@ -82,7 +97,7 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             common::text(&input.register_name, 100)?;
             common::language(&input.language)?;
             if input.price_levels.is_empty() || input.price_levels.len() > 50 { return Err(AppError::invalid("errors.invalid")); }
-            let password_hash = hash(&input.password)?;
+            let password_hash = if input.require_login || !input.password.is_empty() { hash(&input.password)? } else { String::new() };
             connection.execute("INSERT INTO roles(name,is_admin) VALUES(?,1)", [input.admin_role.trim()])?;
             let admin_role = connection.last_insert_rowid();
             connection.execute("INSERT INTO roles(name) VALUES(?)", [input.cashier_role.trim()])?;
@@ -97,7 +112,27 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             connection.execute("INSERT INTO registers(name,is_default) VALUES(?,1)", [input.register_name.trim()])?;
             connection.execute("INSERT INTO users(username,display_name,password_hash,role_id,language) VALUES(?,?,?,?,?)", params![input.username.trim(), input.display_name.trim(), password_hash, admin_role, input.language])?;
             let id = connection.last_insert_rowid();
+            if !input.require_login {
+                connection.execute("UPDATE settings SET value='0' WHERE key='auth.required'", [])?;
+                connection.execute("UPDATE settings SET value=? WHERE key='auth.ownerId'", [id.to_string()])?;
+            }
             Ok(json!({ "id": id }))
+        }
+        "set_login_required" => {
+            #[derive(Deserialize)] struct Input { required: bool, password: Option<String> }
+            let input: Input = common::decode(payload)?;
+            let id = permissions::user(session)?.user_id;
+            if input.required {
+                if let Some(password) = &input.password { connection.execute("UPDATE users SET password_hash=? WHERE id=?", params![hash(password)?, id])?; }
+                // Everyone must be able to sign in once sign-in is required: at least this account needs a password.
+                let encoded: String = connection.query_row("SELECT password_hash FROM users WHERE id=?", [id], |row| row.get(0))?;
+                if encoded.is_empty() { return Err(AppError::invalid("errors.passwordRequired")); }
+                connection.execute("UPDATE settings SET value='1' WHERE key='auth.required'", [])?;
+            } else {
+                connection.execute("UPDATE settings SET value='0' WHERE key='auth.required'", [])?;
+                connection.execute("UPDATE settings SET value=? WHERE key='auth.ownerId'", [id.to_string()])?;
+            }
+            Ok(Value::Null)
         }
         "login" => {
             let input: Login = common::decode(payload)?;
@@ -118,7 +153,7 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             let input: Password = common::decode(payload)?;
             let id = permissions::user(session)?.user_id;
             let encoded: String = connection.query_row("SELECT password_hash FROM users WHERE id=?", [id], |row| row.get(0))?;
-            verify(&input.current, &encoded)?;
+            if !encoded.is_empty() { verify(&input.current, &encoded)?; }
             connection.execute("UPDATE users SET password_hash=? WHERE id=?", params![hash(&input.next)?, id])?;
             Ok(Value::Null)
         }

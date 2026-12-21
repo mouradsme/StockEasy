@@ -62,6 +62,16 @@ export const templatePresets: readonly TemplatePreset[] = [
     ] },
   },
   {
+    // Half-sheet customer slip: client and date, account balance, bordered lines and a boxed amount to pay.
+    id: 'ticketClient', kind: 'ticket',
+    template: { version: 1, paper: 'A5', margins: { top: 8, right: 10, bottom: 8, left: 10 }, blocks: [
+      { type: 'party' },
+      { type: 'balance' },
+      { type: 'lines', columns: ['sku', 'name', 'unit', 'qty', 'unitPrice', 'totalTtc'], framed: true },
+      { type: 'summary' },
+    ] },
+  },
+  {
     id: 'ticketCompact', kind: 'ticket',
     template: { version: 1, paper: '80mm', margins: { top: 2, right: 2, bottom: 2, left: 2 }, blocks: [
       { type: 'company', fields: ['name', 'phone'], align: 'center' },

@@ -17,14 +17,16 @@
   import Dialog from '../lib/ui/Dialog.svelte';
   import { toast } from '../lib/ui/toast.svelte.ts';
   import { setNavigationGuard } from '../lib/router.svelte';
+  import FormulaQtyDialog from './parts/FormulaQtyDialog.svelte';
+  import { formulaOf, listAttributes, type Attribute, type CategoryInfo } from '../lib/catalog/catalog';
 
   let { documentId = null, kind = 'invoice', sourceDocumentId, onclose, onsaved, ondeleted }: {
     documentId?: number | null; kind?: DocumentKind; sourceDocumentId?: number | null;
     onclose?: () => void; onsaved?: (id: number) => void; ondeleted?: () => void;
   } = $props();
-  interface Line { id: number; productId: number; sku: string; name: string; unit: string; qty: number; unitPrice: number; taxRate: number; discount: number; totalHt: number; totalTax: number; totalTtc: number }
+  interface Line { id: number; productId: number; sku: string; name: string; unit: string; qty: number; unitPrice: number; taxRate: number; discount: number; totalHt: number; totalTax: number; totalTtc: number; detail?: string }
   interface Document { id: number; kind: DocumentKind; status: 'draft' | 'validated' | 'cancelled'; number: string | null; date: string; customerId: number | null; priceLevelId: number; discount: number; totalHt: number; totalTax: number; totalTtc: number; paid: number; lines: Line[]; note: string }
-  interface Product { id: number; sku: string; name: string; unit: string; taxRate: number; cost: number; prices: { priceLevelId: number; price: number }[] }
+  interface Product { id: number; sku: string; name: string; unit: string; taxRate: number; cost: number; prices: { priceLevelId: number; price: number }[]; categoryId?: number | null; attributes?: { attributeId: number; value: string }[] }
   interface Customer { id: number; name: string; active: boolean; priceLevelId: number | null }
   interface Level { id: number; name: string; isDefault: boolean }
   interface Register { id: number; name: string; openSession: { id: number; userId: number } | null }
@@ -61,6 +63,10 @@
   let lineKey = -1;
   let productQuery = $state('');
   let products = $state<Product[]>([]);
+  let categories = $state<CategoryInfo[]>([]);
+  let attributes = $state<Attribute[]>([]);
+  let formulaProduct = $state<Product | null>(null);
+  let formulaOpen = $state(false);
   let productTotal = $state(0);
   let productOffset = $state(0);
   let productLoading = $state(false);
@@ -97,7 +103,7 @@
   const confirmTitle = $derived(t(confirmAction === 'validate' ? 'documents.validateConfirm' : confirmAction === 'delete' ? 'common.confirmDelete' : confirmAction === 'cancel' ? 'documents.cancelConfirm' : 'common.unsavedChanges'));
 
   function fingerprint() {
-    return JSON.stringify({ date, customerId, priceLevelId, discount, note, lines: lines.map(line => [line.productId, line.qty, line.unitPrice, line.taxRate, line.discount]) });
+    return JSON.stringify({ date, customerId, priceLevelId, discount, note, lines: lines.map(line => [line.productId, line.qty, line.unitPrice, line.taxRate, line.discount, line.detail ?? '']) });
   }
 
   onMount(() => {
@@ -157,12 +163,13 @@
     source = selectedSource ?? null;
     linked = false;
     try {
-      const [priceLevels, document] = await Promise.all([
+      const [priceLevels, document, nextCategories, nextAttributes] = await Promise.all([
         execute<Level[]>('list_price_levels'),
         selectedId === null ? Promise.resolve(null) : execute<Document>('get_document', { id: selectedId }),
+        execute<CategoryInfo[]>('list_categories').catch(() => []), listAttributes().catch(() => []),
       ]);
       if (request !== revision) return;
-      levels = priceLevels;
+      levels = priceLevels; categories = nextCategories; attributes = nextAttributes;
       if (document) {
         linked = ['invoice', 'credit'].includes(document.kind) && selectedSource !== null;
         adopt(document);
@@ -192,7 +199,7 @@
     const request = ++productRevision;
     productLoading = true; productError = '';
     try {
-      const result = await execute<{ rows: Product[]; total: number }>('search_products', { query: productSearch, limit: pickerLimit, offset });
+      const result = await execute<{ rows: Product[]; total: number }>('search_products', { query: productSearch, limit: pickerLimit, offset, sellable: true });
       if (request !== productRevision) return;
       products = result.rows; productTotal = result.total; productOffset = offset; searchedProducts = true;
     } catch (cause) { if (request === productRevision) productError = formatError(cause); }
@@ -200,11 +207,13 @@
   }
 
   function productPrice(product: Product) { return documentKind === 'receipt' ? product.cost : product.prices.find(price => price.priceLevelId === priceLevelId)?.price; }
-  function addProduct(product: Product) {
+  function addProduct(product: Product, computed?: { qty: number; detail: string }) {
     if (!commercialEditable || busy || lines.length >= 1000) return;
     const price = productPrice(product);
     if (price === undefined) { productError = `${t('documents.unitPrice')}: ${t('common.required')}`; return; }
-    lines.push({ id: lineKey--, productId: product.id, sku: product.sku, name: product.name, unit: product.unit, qty: 1000, unitPrice: price, taxRate: product.taxRate, discount: 0, totalHt: 0, totalTax: 0, totalTtc: 0 });
+    // Products sold by a formula (length, volume…) first ask for the pieces and sizes.
+    if (!computed && formulaOf(product, categories)) { formulaProduct = product; formulaOpen = true; return; }
+    lines.push({ id: lineKey--, productId: product.id, sku: product.sku, name: product.name, unit: product.unit, qty: computed?.qty ?? 1000, unitPrice: price, taxRate: product.taxRate, discount: 0, totalHt: 0, totalTax: 0, totalTtc: 0, ...(computed?.detail ? { detail: computed.detail } : {}) });
   }
 
   async function searchCustomers(offset = 0, apply = false) {
@@ -226,7 +235,7 @@
     if (totals.error || !priceLevelId) throw new Error('errors.invalid');
     const result = await execute<{ id: number }>('save_document', {
       id, kind: documentKind, date, customerId, priceLevelId, discount, note,
-      lines: lines.map(line => ({ productId: line.productId, qty: line.qty, unitPrice: line.unitPrice, taxRate: line.taxRate, discount: line.discount })),
+      lines: lines.map(line => ({ productId: line.productId, qty: line.qty, unitPrice: line.unitPrice, taxRate: line.taxRate, discount: line.discount, detail: line.detail || null })),
     });
     const snapshot: Document = {
       id: result.id, kind: documentKind, status, number, date, customerId, priceLevelId, discount, note, paid,
@@ -387,7 +396,7 @@
       {/if}
       <h2>{t('documents.lines')}</h2>
       <div class="table-wrap"><table class="document-lines"><thead><tr><th>{t('documents.label')}</th><th>{t('documents.qty')}</th><th>{t('documents.unitPrice')}</th><th>{t('documents.discount')}</th><th class="numeric">{t('documents.tax')}</th><th class="numeric">{t('documents.totalTtc')}</th><th>{t('common.actions')}</th></tr></thead><tbody>
-        {#each lines as line, index (line.id)}<tr><td>{line.name}<br /><small>{line.sku} · {line.unit}</small></td><td><QtyInput bind:value={line.qty} min={1} disabled={busy || !commercialEditable} aria-label={`${t('documents.qty')} ${line.name}`} /></td><td><MoneyInput bind:value={line.unitPrice} decimals={currencyDecimals} min={0} disabled={busy || !commercialEditable} aria-label={`${t('documents.unitPrice')} ${line.name}`} /></td><td><FixedInput bind:value={line.discount} min={0} max={10000} disabled={busy || !commercialEditable} aria-label={`${t('documents.discount')} ${line.name}`} /></td><td class="numeric">{group(fixed(line.taxRate, 2))}%</td><td class="numeric">{totals.error ? t('common.error') : group(fixed(totals.rows[index]?.ttc ?? 0))}</td><td><button type="button" class="row-action danger-action danger" title={t('common.delete')} aria-label={`${t('common.delete')} ${line.name}`} disabled={busy || !commercialEditable} onclick={() => lines = lines.filter(item => item.id !== line.id)}><Trash2 size={18} />{t('common.delete')}</button></td></tr>
+        {#each lines as line, index (line.id)}<tr><td>{line.name}{#if line.detail} <em>{line.detail}</em>{/if}<br /><small>{line.sku} · {line.unit}</small></td><td><QtyInput bind:value={line.qty} min={1} disabled={busy || !commercialEditable} aria-label={`${t('documents.qty')} ${line.name}`} /></td><td><MoneyInput bind:value={line.unitPrice} decimals={currencyDecimals} min={0} disabled={busy || !commercialEditable} aria-label={`${t('documents.unitPrice')} ${line.name}`} /></td><td><FixedInput bind:value={line.discount} min={0} max={10000} disabled={busy || !commercialEditable} aria-label={`${t('documents.discount')} ${line.name}`} /></td><td class="numeric">{group(fixed(line.taxRate, 2))}%</td><td class="numeric">{totals.error ? t('common.error') : group(fixed(totals.rows[index]?.ttc ?? 0))}</td><td><button type="button" class="row-action danger-action danger" title={t('common.delete')} aria-label={`${t('common.delete')} ${line.name}`} disabled={busy || !commercialEditable} onclick={() => lines = lines.filter(item => item.id !== line.id)}><Trash2 size={18} />{t('common.delete')}</button></td></tr>
         {:else}<tr><td colspan="7" class="empty-state">{t('errors.emptyDocument')}</td></tr>{/each}
       </tbody></table></div>
       {#if totals.error}<p class="alert error" role="alert">{totals.error}</p>{:else}
@@ -416,6 +425,8 @@
     <div class="dialog-footer"><button type="button" disabled={pending} onclick={() => confirmOpen = false}>{t('common.cancel')}</button><button type="submit" disabled={pending || (confirmAction === 'cancel' && !reason.trim())}><Check size={18} />{t(pending ? 'common.saving' : 'common.confirm')}</button></div>
   </form>
 </Dialog>
+
+<FormulaQtyDialog bind:open={formulaOpen} product={formulaProduct} formula={formulaProduct ? formulaOf(formulaProduct, categories) : ''} {attributes} onconfirm={computed => { if (formulaProduct) addProduct(formulaProduct, computed); }} />
 
 <Dialog bind:open={paymentOpen} title={t('documents.addPayment')} busy={pending}>
   <form onsubmit={(event) => { event.preventDefault(); void pay(); }}>

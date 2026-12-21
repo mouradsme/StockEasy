@@ -1,4 +1,5 @@
-export type Paper = 'A4' | '80mm';
+/** A5 is printed landscape: a half A4 sheet, 210 × 148 mm. */
+export type Paper = 'A4' | 'A5' | '80mm';
 export type DocumentKind = 'ticket' | 'delivery' | 'invoice' | 'credit' | 'receipt';
 export type PrintLanguage = 'fr' | 'en' | 'ar';
 export type Alignment = 'left' | 'center' | 'right';
@@ -10,10 +11,16 @@ export type Block =
   | { type: 'company'; fields?: CompanyField[]; align?: Alignment }
   | { type: 'heading'; text?: string; align?: Alignment }
   | { type: 'customer'; fields?: CustomerField[] }
-  | { type: 'lines'; columns?: LineColumn[] }
+  | { type: 'lines'; columns?: LineColumn[]; framed?: boolean }
   | { type: 'totals'; fields?: TotalField[]; words?: boolean }
   | { type: 'text'; content: string; align?: Alignment }
-  | { type: 'footer'; content?: string; align?: Alignment };
+  | { type: 'footer'; content?: string; align?: Alignment }
+  /** "Client : NAME" on the left, the date on the right. */
+  | { type: 'party' }
+  /** The customer's account balance on the left, the document number on the right. */
+  | { type: 'balance' }
+  /** Number of lines on the left, the boxed amount to pay on the right. */
+  | { type: 'summary' };
 
 export interface Template {
   version?: 1;
@@ -35,6 +42,8 @@ export interface PrintLine {
   totalHt: number;
   totalTax: number;
   totalTtc: number;
+  /** Extra text printed after the name, such as the pieces behind a computed quantity. */
+  detail?: string;
 }
 
 export interface PrintDocument {

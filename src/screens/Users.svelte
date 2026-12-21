@@ -8,6 +8,7 @@
   import Dialog from '../lib/ui/Dialog.svelte';
   import UserEditor, { type User } from './UserEditor.svelte';
   import RoleEditor, { type Role } from './RoleEditor.svelte';
+  import SignInMode from './parts/SignInMode.svelte';
   let users = $state<User[]>([]);
   let roles = $state<Role[]>([]);
   let tab = $state<'users' | 'roles'>('users');
@@ -47,6 +48,7 @@
 <div class="page">
   <header class="page-header"><h1>{t('users.title')}</h1>{#if can('users.manage')}<button class="primary" disabled={pending} onclick={() => edit(null)}><Plus size={18} />{t(tab === 'users' ? 'users.new' : 'users.newRole')}</button>{/if}</header>
   <Dialog bind:open={editing} wide={tab === 'roles'} title={t(tab === 'users' ? (selected === null ? 'users.new' : 'users.edit') : (selected === null ? 'users.newRole' : 'users.editRole'))}>{#if editing}{#key `${tab}-${selected}`}{#if tab === 'users'}<UserEditor embedded id={selected} onclose={() => editing = false} onsaved={saved} />{:else}<RoleEditor embedded id={selected} onclose={() => editing = false} onsaved={saved} />{/if}{/key}{/if}</Dialog>
+    {#if can('users.manage')}<SignInMode />{/if}
     <nav class="tabs" aria-label={t('users.title')}><button class:active={tab === 'users'} aria-pressed={tab === 'users'} disabled={pending} onclick={() => { tab = 'users'; query = ''; page = 0; }}>{t('users.title')}</button><button class:active={tab === 'roles'} aria-pressed={tab === 'roles'} disabled={pending} onclick={() => { tab = 'roles'; query = ''; page = 0; }}>{t('users.roles')}</button></nav>
     <div class="toolbar section"><input class="search" aria-label={t('common.search')} placeholder={t('common.search')} bind:value={query} oninput={() => page = 0} /><button class="icon-button" title={t('common.refresh')} aria-label={t('common.refresh')} disabled={loading || pending} onclick={() => void load()}><RefreshCw size={18} /></button></div>
     {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if notice}<p class="alert success" role="status">{t(notice)}</p>{/if}

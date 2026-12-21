@@ -19,12 +19,17 @@
   import Dialog from '../lib/ui/Dialog.svelte';
   import PaymentDialog, { type SaleResult } from './PaymentDialog.svelte';
   import RefundDialog from './RefundDialog.svelte';
+  import FormulaQtyDialog from './parts/FormulaQtyDialog.svelte';
+  import { formulaOf, listAttributes, type Attribute, type CategoryInfo } from '../lib/catalog/catalog';
   let { ondirty }: { ondirty?:(dirty:boolean)=>void } = $props();
   interface Level { id:number; name:string; isDefault:boolean }
   interface Customer { id:number; name:string; priceLevelId:number|null; active:boolean }
   interface Ticket { id:number; number:string; date:string; totalTtc:number; status:string }
   let products = $state<Product[]>([]);
-  let categories = $state<{ id:number; name:string }[]>([]);
+  let categories = $state<CategoryInfo[]>([]);
+  let attributes = $state<Attribute[]>([]);
+  let formulaProduct = $state<Product|null>(null);
+  let formulaOpen = $state(false);
   let levels = $state<Level[]>([]);
   let query = $state('');
   let categoryId = $state<number|null>(null);
@@ -70,14 +75,14 @@
     const request = ++generation;
     loading = true;
     try {
-      const result = await execute<{rows:Product[];total:number}>('search_products',{query,categoryId,limit,offset});
+      const result = await execute<{rows:Product[];total:number}>('search_products',{query,categoryId,limit,offset,sellable:true});
       if (request === generation) { products = result.rows; totalProducts = result.total; }
     } catch (cause) { if (request === generation) error = errorMessage(cause); }
     finally { if (request === generation) loading = false; }
   }
   async function initialize() {
     try {
-      [levels,categories] = await Promise.all([execute<Level[]>('list_price_levels'),execute<{id:number;name:string}[]>('list_categories')]);
+      [levels,categories,attributes] = await Promise.all([execute<Level[]>('list_price_levels'),execute<CategoryInfo[]>('list_categories'),listAttributes()]);
       priceLevelId = levels.find(level => level.isDefault)?.id ?? levels[0]?.id ?? 0;
       await search();
       initialized = true;
@@ -88,8 +93,8 @@
   let initialized = false;
   async function refreshLists() {
     try {
-      const [nextLevels, nextCategories] = await Promise.all([execute<Level[]>('list_price_levels'), execute<{id:number;name:string}[]>('list_categories')]);
-      levels = nextLevels; categories = nextCategories;
+      const [nextLevels, nextCategories, nextAttributes] = await Promise.all([execute<Level[]>('list_price_levels'), execute<CategoryInfo[]>('list_categories'), listAttributes()]);
+      levels = nextLevels; categories = nextCategories; attributes = nextAttributes;
       if (!levels.some(level => level.id === priceLevelId)) priceLevelId = levels.find(level => level.isDefault)?.id ?? levels[0]?.id ?? 0;
       if (categoryId !== null && !categories.some(category => category.id === categoryId)) categoryId = null;
       await search();
@@ -107,8 +112,13 @@
   });
   /** Each tariff keeps its own colour so the cashier always sees which prices are in use. */
   function tariffIndex(id:number) { return Math.max(0, levels.findIndex(level => level.id === id)) % 6; }
-  function add(product:Product) {
-    try { lines = addProduct(lines,product,priceLevelId); error = ''; lastSale = null; }
+  function add(product:Product, computed?:{ qty:number; detail:string }) {
+    // Products sold by a formula (length, volume…) first ask for the pieces and sizes.
+    if (!computed && formulaOf(product, categories)) {
+      if (!product.prices.some(price => price.priceLevelId === priceLevelId)) { error = t('errors.priceMissing'); return; }
+      formulaProduct = product; formulaOpen = true; return;
+    }
+    try { lines = addProduct(lines,product,priceLevelId,computed); error = ''; lastSale = null; }
     catch (cause) { error = errorMessage(cause); }
   }
   async function scan(event:SubmitEvent) {
@@ -206,17 +216,17 @@
     <section class="pos-receipt" aria-label={t('pos.cart')}>
       <header class="receipt-header"><h2><ShoppingBasket size={20}/>{t('pos.cart')}{#if levels.length > 1}<span class="tariff-badge">{levels.find(level => level.id === priceLevelId)?.name}</span>{/if}</h2><button class="ghost customer" disabled={busy} onclick={() => { customerOpen = true; creatingCustomer = false; void findCustomers(true); }}><UserRound size={17}/>{customer?.name ?? t('pos.walkIn')}</button></header>
       <div class="receipt-lines">
-        {#each lines as line,index (line.productId)}<div class="receipt-line" class:open={adjusting === line.productId}>
-          <div class="line-head"><strong class="line-name">{line.name}</strong><strong class="line-total">{group(fixed(totals.rows[index]?.ttc ?? 0,decimals))} {symbol}</strong></div>
+        {#each lines as line,index (line.key)}<div class="receipt-line" class:open={adjusting === line.key}>
+          <div class="line-head"><strong class="line-name">{line.name}{#if line.detail}<small class="line-detail"> {line.detail}</small>{/if}</strong><strong class="line-total">{group(fixed(totals.rows[index]?.ttc ?? 0,decimals))} {symbol}</strong></div>
           <div class="line-controls">
             <div class="stepper"><button type="button" class="step" aria-label={t('pos.less',{name:line.name})} disabled={line.qty <= 1000} onclick={() => line.qty = Math.max(1000, line.qty - 1000)}><Minus size={20}/></button><QtyInput aria-label={t('pos.quantityOf',{name:line.name})} bind:value={line.qty} min={1} required/><button type="button" class="step" aria-label={t('pos.more',{name:line.name})} onclick={() => line.qty += 1000}><Plus size={20}/></button></div>
             <span class="each muted">× {group(fixed(line.unitPrice,decimals))}{#if line.discount > 0}<span class="badge success">−{fixed(line.discount,2)} %</span>{/if}</span>
           </div>
           <div class="line-actions">
-            {#if can('pos.price_override') || can('pos.discount')}<button type="button" class="ghost small" aria-expanded={adjusting === line.productId} onclick={() => adjusting = adjusting === line.productId ? null : line.productId}><Tag size={16}/>{t('pos.adjust')}</button>{/if}
-            <button type="button" class="ghost small danger-text" aria-label={`${t('pos.remove')} ${line.name}`} onclick={() => { lines = lines.filter((_,position) => position !== index); if (adjusting === line.productId) adjusting = null; }}><Trash2 size={16}/>{t('pos.removeShort')}</button>
+            {#if can('pos.price_override') || can('pos.discount')}<button type="button" class="ghost small" aria-expanded={adjusting === line.key} onclick={() => adjusting = adjusting === line.key ? null : line.key}><Tag size={16}/>{t('pos.adjust')}</button>{/if}
+            <button type="button" class="ghost small danger-text" aria-label={`${t('pos.remove')} ${line.name}`} onclick={() => { lines = lines.filter((_,position) => position !== index); if (adjusting === line.key) adjusting = null; }}><Trash2 size={16}/>{t('pos.removeShort')}</button>
           </div>
-          {#if adjusting === line.productId}<div class="line-adjust">
+          {#if adjusting === line.key}<div class="line-adjust">
             {#if can('pos.price_override')}<MoneyInput label={t('pos.unitPrice')} bind:value={line.unitPrice} {decimals} min={0} required/>{/if}
             {#if can('pos.discount')}<FixedInput label={t('pos.lineDiscount')} bind:value={line.discount} decimals={2} min={0} max={10000}/>{/if}
             <button type="button" class="adjust-done" onclick={() => adjusting = null}><Check size={17}/>{t('pos.adjustDone')}</button>
@@ -237,6 +247,7 @@
 </div>
 
 {#if register.current}<PaymentDialog bind:open={paymentOpen} sessionId={register.current.id} total={totals.ttc} {lines} {discount} {priceLevelId} customerId={customer?.id ?? null} customerName={customer?.name ?? null} onpickcustomer={() => { customerOpen = true; creatingCustomer = false; customerQuery = ''; void findCustomers(true); }} onnewcustomer={() => { customerOpen = true; customerQuery = ''; startCustomer(); }} oncomplete={completed}/>{/if}
+<FormulaQtyDialog bind:open={formulaOpen} product={formulaProduct} formula={formulaProduct ? formulaOf(formulaProduct, categories) : ''} {attributes} onconfirm={computed => { if (formulaProduct) add(formulaProduct, computed); }}/>
 <Dialog bind:open={customerOpen} title={t(creatingCustomer ? 'customers.new' : 'pos.customer')} busy={savingCustomer}>
   {#if creatingCustomer}
     <form class="quick-customer" onsubmit={createCustomer}>
@@ -277,6 +288,7 @@
   .product-code { width:100%; display:flex; gap:.4rem; align-items:center; color:var(--muted); font-size:.76rem; }
   .product-code span { flex:1; overflow-wrap:anywhere; }
   .product-stock { color:var(--muted); font-size:.8rem; }
+  .line-detail { color:var(--muted); font-weight:500; margin-inline-start:.35em; }
   .product-tile strong { font-weight:600; }
   .receipt-header h2 { display:flex; gap:.5rem; align-items:center; font-size:1rem; }
   .customer { padding-inline:0; font-size:.85rem; }

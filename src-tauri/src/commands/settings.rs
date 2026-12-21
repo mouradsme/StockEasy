@@ -36,6 +36,8 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value) -> Result
                 if !value.chars().all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_') { return Err(AppError::invalid("errors.invalidSetting")); }
             }
             "currency.code" | "currency.symbol" => common::text(value, 16)?,
+            // Sign-in is turned on and off with set_login_required, which needs users.manage.
+            key if key.starts_with("auth.") => if settings.get(key) != Some(value) { return Err(AppError::denied("users.manage")); },
             "printing.ticketPrinter" | "printing.documentPrinter" => if value.chars().count() > 300 { return Err(AppError::invalid("errors.invalidSetting")); },
             _ => {}
         }

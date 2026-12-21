@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import {
-    Building2, Heading1, UserRound, Table2, Calculator, Type, PanelBottom, GripVertical, ChevronUp, ChevronDown, Copy, Trash2, Plus,
+    Building2, Heading1, UserRound, Table2, Calculator, Type, PanelBottom, Wallet, GripVertical, ChevronUp, ChevronDown, Copy, Trash2, Plus,
     ZoomIn, ZoomOut, Maximize2, Braces, PencilRuler, FileText, Receipt, AlignLeft, AlignCenter, AlignRight, CircleAlert, X
   } from 'lucide-svelte';
   import { locale, t } from '../i18n.svelte';
@@ -21,8 +21,8 @@
   type BlockType = Block['type'];
   type Mode = 'design' | 'json';
   const id = $props.id();
-  const blockTypes: BlockType[] = ['company', 'heading', 'customer', 'lines', 'totals', 'text', 'footer'];
-  const icons = { company: Building2, heading: Heading1, customer: UserRound, lines: Table2, totals: Calculator, text: Type, footer: PanelBottom };
+  const blockTypes: BlockType[] = ['company', 'heading', 'customer', 'party', 'balance', 'lines', 'totals', 'summary', 'text', 'footer'];
+  const icons = { company: Building2, heading: Heading1, customer: UserRound, party: UserRound, balance: Wallet, lines: Table2, totals: Calculator, summary: Calculator, text: Type, footer: PanelBottom };
   const alignable: BlockType[] = ['company', 'heading', 'text', 'footer'];
   const columnLabels: Record<LineColumn, string> = { sku: 'sku', name: 'label', qty: 'qty', unit: 'unit', unitPrice: 'unitPrice', discount: 'discount', taxRate: 'taxRate', totalHt: 'ht', totalTax: 'tax', totalTtc: 'ttc' };
   const defaultColumns: LineColumn[] = ['name', 'qty', 'unitPrice', 'totalTtc'];
@@ -73,8 +73,8 @@
   });
 
   const current = $derived(selected !== null ? template.blocks[selected] ?? null : null);
-  const paperWidth = $derived((template.paper === 'A4' ? 210 : 80) * mm);
-  const marginLimit = $derived(template.paper === 'A4' ? 190 : 60);
+  const paperWidth = $derived((template.paper === '80mm' ? 80 : 210) * mm);
+  const marginLimit = $derived(template.paper === '80mm' ? 60 : 190);
   const marginsInvalid = $derived(Object.values(template.margins).some(side => !Number.isSafeInteger(side) || side < 0 || side > 40));
   const marginSumInvalid = $derived(template.margins.left + template.margins.right >= marginLimit);
   const fitScale = $derived(stageWidth ? Math.min(1.15, Math.max(.3, (stageWidth - 56) / paperWidth)) : 1);
@@ -108,7 +108,7 @@
     if (!doc?.body) return;
     const style = getComputedStyle(doc.body);
     const height = doc.body.offsetTop + doc.body.offsetHeight + parseFloat(style.marginBottom || '0');
-    const minimum = (template.paper === 'A4' ? 297 : 90) * mm;
+    const minimum = (template.paper === 'A4' ? 297 : template.paper === 'A5' ? 148 : 90) * mm;
     paperHeight = Math.max(minimum, Math.ceil(height));
   }
   function markSelection() {
@@ -152,10 +152,11 @@
   }
   function newBlock(type: BlockType): Block {
     switch (type) {
-      case 'company': return { type, fields: ['name', 'address', 'phone'], align: template.paper === 'A4' ? 'left' : 'center' };
+      case 'company': return { type, fields: ['name', 'address', 'phone'], align: template.paper === '80mm' ? 'center' : 'left' };
       case 'heading': return { type };
       case 'customer': return { type, fields: ['name', 'address', 'phone'] };
-      case 'lines': return { type, columns: template.paper === 'A4' ? ['sku', 'name', 'qty', 'unitPrice', 'totalTtc'] : ['name', 'qty', 'totalTtc'] };
+      case 'lines': return { type, columns: template.paper === '80mm' ? ['name', 'qty', 'totalTtc'] : ['sku', 'name', 'qty', 'unitPrice', 'totalTtc'] };
+      case 'party': case 'balance': case 'summary': return { type };
       case 'totals': return { type, fields: ['totalHt', 'totalTax', 'totalTtc'] };
       case 'text': return { type, content: '{{document.note}}' };
       case 'footer': return { type, align: 'center' };
@@ -264,6 +265,9 @@
       case 'heading': return block.text ?? t('templates.kind');
       case 'text': return block.content || '—';
       case 'footer': return block.content ?? t('print.thankYou');
+      case 'party': return `${t('print.customer')} · ${t('print.date')}`;
+      case 'balance': return `${t('print.balance')} · ${t('print.number')}`;
+      case 'summary': return `${t('print.itemCount')} · ${t('print.netToPay')}`;
     }
   }
 
@@ -283,7 +287,7 @@
   function setPaper(paper: Template['paper']) {
     if (readonly || template.paper === paper) return;
     template.paper = paper;
-    template.margins = paper === 'A4' ? { top: 12, right: 12, bottom: 12, left: 12 } : { top: 4, right: 4, bottom: 4, left: 4 };
+    template.margins = paper === 'A4' ? { top: 12, right: 12, bottom: 12, left: 12 } : paper === 'A5' ? { top: 8, right: 10, bottom: 8, left: 10 } : { top: 4, right: 4, bottom: 4, left: 4 };
     zoom = null;
   }
   function setMargin(side: keyof Template['margins'], raw: string) {
@@ -347,8 +351,8 @@
     <aside class="pane outline-pane" aria-label={t('templates.outline')}>
       <header class="pane-header"><h3>{t('templates.outline')}</h3><span class="muted">{template.blocks.length}</span></header>
       <button type="button" class="page-row" aria-pressed={selected === null} onclick={() => { select(null); panel = 'page'; }}>
-        {#if template.paper === 'A4'}<FileText size={17} />{:else}<Receipt size={17} />{/if}
-        <span><strong>{t('templates.page')}</strong><small>{t(template.paper === 'A4' ? 'templates.a4' : 'templates.receipt')} · {template.margins.top}/{template.margins.right}/{template.margins.bottom}/{template.margins.left} mm</small></span>
+        {#if template.paper === '80mm'}<Receipt size={17} />{:else}<FileText size={17} />{/if}
+        <span><strong>{t('templates.page')}</strong><small>{t(template.paper === 'A4' ? 'templates.a4' : template.paper === 'A5' ? 'templates.a5' : 'templates.receipt')} · {template.margins.top}/{template.margins.right}/{template.margins.bottom}/{template.margins.left} mm</small></span>
       </button>
       <ol class="outline" ondragleave={event => { if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) dropAt = null; }}>
         {#each template.blocks as block, index}
@@ -416,6 +420,7 @@
             <span class="field-label" id={`${id}-paper`}>{t('templates.paper')}</span>
             <div class="paper-choice" role="group" aria-labelledby={`${id}-paper`}>
               <button type="button" aria-pressed={template.paper === 'A4'} onclick={() => setPaper('A4')}><FileText size={22} /><span>{t('templates.a4')}</span><small>210 × 297 mm</small></button>
+              <button type="button" aria-pressed={template.paper === 'A5'} onclick={() => setPaper('A5')}><FileText size={22} /><span>{t('templates.a5')}</span><small>210 × 148 mm</small></button>
               <button type="button" aria-pressed={template.paper === '80mm'} onclick={() => setPaper('80mm')}><Receipt size={22} /><span>{t('templates.receipt')}</span><small>80 mm</small></button>
             </div>
           </div>
@@ -466,6 +471,9 @@
               </div>
             {:else}<p class="field-help">{t('templates.defaultFooterHint')}</p>{/if}
           {/if}
+          {#if current.type === 'lines'}
+            <label class="checkbox"><input type="checkbox" checked={!!current.framed} onchange={event => patch({ framed: event.currentTarget.checked || undefined })} />{t('templates.framed')}</label>
+          {:else if current.type === 'balance'}<p class="field-help">{t('templates.balanceHint')}</p>{/if}
           {#if blockInvalid(current)}<p class="field-error" role="alert">{t('templates.invalidField')}</p>{/if}
 
           {#if options}
@@ -566,7 +574,7 @@
   .inspector-empty :global(svg) { opacity: .5; }
   .inspector-body .segmented { width: 100%; }
   .inspector-body .segmented button, .inspector-tabs button { flex: 1; padding-inline: .4rem; font-size: .85rem; }
-  .paper-choice { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+  .paper-choice { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: .5rem; }
   .paper-choice button { flex-direction: column; gap: .2rem; padding: .8rem .4rem; min-height: 96px; font-weight: 600; }
   .paper-choice button small { color: var(--muted); font-weight: 400; font-size: .76rem; }
   .paper-choice button :global(svg) { color: var(--muted); }
