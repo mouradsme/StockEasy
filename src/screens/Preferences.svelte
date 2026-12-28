@@ -9,12 +9,13 @@
   import LookChoices from './parts/LookChoices.svelte';
   import LanguageChoice from './parts/LanguageChoice.svelte';
 
-  const sections = [
+  const allSections = [
     { id: 'look', icon: Palette },
     { id: 'language', icon: Languages },
-    { id: 'account', icon: UserRound },
+    { id: 'account', icon: UserRound }, // the password: nothing to show in the no-login build
   ] as const;
-  type Section = typeof sections[number]['id'];
+  const sections = allSections.filter(item => item.id !== 'account' || !session.noLogin);
+  type Section = typeof allSections[number]['id'];
   const uid = $props.id();
   let section = $state<Section>(sections.some(item => item.id === router.params.tab) ? router.params.tab as Section : 'look');
   let current = $state('');

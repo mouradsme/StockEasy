@@ -3,8 +3,8 @@
  * Imported from Products → Import, or from the setup wizard. Importing again only adds what is missing;
  * prices are left at zero for the shop to fill in (on the item, then "apply to all variants").
  *
- * Sizes: thickness (Epaisseur) in mm, length and width in cm. Solid wood is billed by formula:
- * beech by volume, red wood by the linear metre. Both formulas can be edited on the category.
+ * Sizes: panel thickness (Epaisseur) in mm; solid wood thickness (Epaisseur bois), length and width in cm.
+ * Beech is billed by volume and red wood by the linear metre, both computed from the sizes typed at the counter.
  */
 export interface CatalogAxis { attribute: string; values: string[] }
 export interface CatalogItem { name: string; unit?: string; attributes?: CatalogAxis[]; brands?: string[] }
@@ -18,6 +18,7 @@ export const woodCatalog: Catalog = {
   brands: ['SONOMA', 'BLANCO', 'BAROQUE', 'EVOGLOZ', 'DIFFERENT'],
   attributes: [
     { name: 'Epaisseur', unit: 'mm', dimension: 'thickness' },
+    { name: 'Epaisseur bois', unit: 'cm', dimension: 'thickness' },
     { name: 'Faces' },
     { name: 'Type' },
     { name: 'Dimension' },
@@ -37,16 +38,14 @@ export const woodCatalog: Catalog = {
     single('CTP', 'U', [{ attribute: 'Epaisseur', values: ['3.6', '5', '8', '12', '15'] }]),
     single('Milaminé', 'U', [{ attribute: 'Epaisseur', values: ['16'] }], ['SONOMA', 'BLANCO', 'BAROQUE']),
     single('High Gloss', 'U', [{ attribute: 'Dimension', values: ['122x280'] }], ['EVOGLOZ', 'DIFFERENT']),
-    // Length and width differ from plank to plank: they are asked at sale time. Volume in m³ from cm × cm × mm.
-    single('Bois Hetre', 'M3', [{ attribute: 'Epaisseur', values: ['27', '32', '40', '50', '60', '80'] }], undefined,
-      'Pieces * Longueur * Largeur * Epaisseur / 10000000'),
+    // Length and width differ from plank to plank: they are asked at sale time.
+    single('Bois Hetre', 'M3', [{ attribute: 'Epaisseur bois', values: ['27', '32', '40', '50', '60', '80'] }]),
     single('Bois Blanc', 'U', [{ attribute: 'Longueur', values: ['400'] }]),
-    // Billed by the linear metre: 462 pieces of 450 cm = 2079 m.
+    // One variant per thickness and grade; the length is typed at the counter.
     single('Bois Rouge', 'ML', [
-      { attribute: 'Epaisseur', values: ['27', '32', '38', '51', '65', '76'] },
-      { attribute: 'Longueur', values: ['100', '130', '150', '180', '345', '420', '450', '480', '510', '540', '570', '600'] },
+      { attribute: 'Epaisseur bois', values: ['27', '32', '38', '51', '65', '76'] },
       { attribute: 'Choix', values: ['1er', '5eme', '6eme'] },
-    ], undefined, 'Pieces * Longueur / 100'),
+    ]),
   ],
 };
 

@@ -35,7 +35,7 @@ pub fn authorize(connection: &Connection, command: &str, payload: &Value, sessio
             require(session, "products.edit")?;
             return require(session, "prices.edit");
         }
-        "save_price_level" | "delete_price_level" => "prices.edit",
+        "save_price_level" | "delete_price_level" | "set_price" => "prices.edit",
         "delete_product" => "products.delete",
         "get_product" => {
             let session = user(session)?;

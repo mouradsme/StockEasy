@@ -87,6 +87,18 @@ export function formulaQuantity(text: string, values: Record<string, number>): n
   return thousandths;
 }
 
+/**
+ * The measure of one piece in billionths of the unit, rounded up to the given number of decimals (0 to 9).
+ */
+export function formulaMeasure(text: string, values: Record<string, number>, decimals: number): number {
+  const places = Math.min(9, Math.max(0, Math.trunc(decimals)));
+  const scaled = evaluateFormula(text, { ...values, [PIECES]: 1 }) * 10 ** places;
+  // The margin absorbs binary noise, so that an exact value is not pushed one step up.
+  const measure = Math.ceil(scaled - Math.max(1e-6, scaled * 1e-12)) * 10 ** (9 - places);
+  if (!Number.isSafeInteger(measure) || measure < 1) throw new Error('errors.formulaValue');
+  return measure;
+}
+
 /** Whether a formula can be saved: empty (no formula) or parsable. */
 export function formulaValid(text: string): boolean {
   if (!text.trim()) return true;

@@ -39,12 +39,32 @@ pub fn add(left: i64, right: i64) -> Result<i64> { integer(left as i128 + right 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 pub struct Totals { pub ht: i64, pub tax: i64, pub ttc: i64 }
 
+/// Measures of one piece are kept in billionths of the unit.
+pub const MEASURE_SCALE: i128 = 1_000_000_000;
+
+/// What a line takes out of stock, in thousandths of the product's unit: pieces x measure for a measured line.
+pub fn billed(qty: i64, measure: i64) -> Result<i64> {
+    if measure == 0 { return Ok(qty); }
+    let product = (qty as i128).checked_mul(measure as i128).ok_or_else(|| AppError::invalid("errors.overflow"))?;
+    Ok(integer(round_div(product, MEASURE_SCALE)?)?.max(1))
+}
+
 pub fn line_totals(price: i64, qty: i64, tax: i64, discount: i64) -> Result<Totals> {
+    measured_totals(price, qty, 0, tax, discount)
+}
+
+/// Like `line_totals`; a measured line counts whole pieces and is rounded only once, on the money.
+pub fn measured_totals(price: i64, qty: i64, measure: i64, tax: i64, discount: i64) -> Result<Totals> {
+    nonnegative(measure)?;
     nonnegative(price)?;
     positive(qty)?;
     rate(tax)?;
     rate(discount)?;
-    let gross = round_div(price as i128 * qty as i128, 1000)?;
+    let gross = if measure == 0 { round_div(price as i128 * qty as i128, 1000)? } else {
+        if qty % 1000 != 0 { return Err(AppError::invalid("errors.invalidQuantity")); }
+        let amount = (price as i128 * qty as i128).checked_mul(measure as i128).ok_or_else(|| AppError::invalid("errors.overflow"))?;
+        round_div(amount, 1000 * MEASURE_SCALE)?
+    };
     let ttc = integer(round_div(gross * (10_000 - discount) as i128, 10_000)?)?;
     from_ttc(ttc, tax)
 }

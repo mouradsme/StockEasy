@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { stockIgnored } from '../lib/settings.svelte';
   import { onMount } from 'svelte';
   import { RefreshCw, TrendingUp, TrendingDown, PackageX, BellRing, Trophy, Clock, Wallet, Layers } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -86,7 +87,9 @@
       <div class="card stat"><span class="stat-label">{t('dashboard.sales')}</span><span class="stat-value">{data.sales.count}</span><span class="stat-note">{t('dashboard.average')}: {money(data.sales.average)}</span></div>
       <div class="card stat"><span class="stat-label">{t('dashboard.margin')}</span><span class="stat-value">{money(data.sales.margin)}</span><span class="stat-note">{marginRate !== null ? `${marginRate}% · ` : ''}{t('dashboard.marginHint')}</span></div>
       <button type="button" class="card stat clickable" class:attention={data.receivables.overdue > 0} onclick={() => navigate('customers')} disabled={!can('customers.edit') && !can('documents.view') && !can('customers.debts')}><span class="stat-label"><Wallet size={14} />{t('dashboard.receivables')}</span><span class="stat-value">{money(data.receivables.theyOwe)}</span><span class="stat-note">{t('dashboard.weOwe')}: {money(data.receivables.weOwe)}{#if data.receivables.overdue} · <BellRing size={12} /> {t('dashboard.overdue', { count: data.receivables.overdue })}{/if}</span></button>
+      {#if !stockIgnored()}
       <button type="button" class="card stat clickable" class:attention={data.lowStockCount > 0} onclick={() => navigate('stock', { low: '1' })} disabled={!can('stock.view')}><span class="stat-label"><PackageX size={14} />{t('dashboard.lowStock')}</span><span class="stat-value">{data.lowStockCount}</span><span class="stat-note">{t('dashboard.stockValue')}: {money(data.stockValue)}</span></button>
+      {/if}
     </div>
 
     <section class="card panel span chart-panel"><div class="panel-head"><h2>{t(range > 90 ? 'dashboard.monthlyRevenue' : 'dashboard.dailyRevenue')}</h2><span class="field-help">{period.from} → {period.to}</span></div>
@@ -97,9 +100,11 @@
       <section class="card panel"><div class="panel-head"><h2><Trophy size={17} />{t('dashboard.bestSellers')}</h2></div>
         {#if data.topProducts.length}<ol class="rank">{#each data.topProducts as item (item.productId)}<li><span class="rank-name">{item.name} <span class="muted">· {quantity(item.qty)} {item.unit}</span></span><span class="rank-value">{money(item.amount)}</span><span class="rank-bar"><span style:width="{(item.amount / topMax) * 100}%"></span></span></li>{/each}</ol>{:else}<p class="empty-state">{t('dashboard.noSales')}</p>{/if}
       </section>
+      {#if !stockIgnored()}
       <section class="card panel"><div class="panel-head"><h2><PackageX size={17} />{t('dashboard.belowThreshold')}</h2>{#if can('stock.view') && data.lowStockCount}<button type="button" class="link-button" onclick={() => navigate('stock', { low: '1' })}>{t('dashboard.seeAll', { count: data.lowStockCount })}</button>{/if}</div>
         {#if data.lowStock.length}<div class="table-wrap"><table><thead><tr><th>{t('products.name')}</th><th class="numeric">{t('stock.quantity')}</th><th class="numeric">{t('dashboard.threshold')}</th></tr></thead><tbody>{#each data.lowStock as item (item.id)}<tr><td>{item.name}</td><td class="numeric"><span class="badge" class:danger={item.stockQty <= 0} class:warning={item.stockQty > 0}>{quantity(item.stockQty)} {item.unit}</span></td><td class="numeric muted">{quantity(item.threshold)}</td></tr>{/each}</tbody></table></div>{:else}<p class="empty-state">{t('dashboard.stockHealthy')}</p>{/if}
       </section>
+      {/if}
       <section class="card panel"><div class="panel-head"><h2><Wallet size={17} />{t('dashboard.owedCustomers')}</h2><span class="field-help">{t('dashboard.reminderAfter', { days: data.reminderDays })}</span></div>
         {#if data.receivables.customers.length}<div class="table-wrap"><table><thead><tr><th>{t('customers.name')}</th><th class="numeric">{t('customers.theyOwe')}</th><th class="numeric">{t('customers.weOwe')}</th><th>{t('customers.age')}</th></tr></thead><tbody>{#each data.receivables.customers as item (item.customerId)}<tr><td>{#if can('documents.view') || can('customers.debts')}<button type="button" class="link-button" onclick={() => navigate('customer', { id: String(item.customerId) })}>{item.customerName}</button>{:else}{item.customerName}{/if}</td><td class="numeric">{item.theyOwe ? money(item.theyOwe) : ''}</td><td class="numeric">{item.weOwe ? money(item.weOwe) : ''}</td><td><span class="age" class:overdue={item.overdue > 0}>{t('customers.days', { count: item.oldestDays })}</span></td></tr>{/each}</tbody></table></div>{:else}<p class="empty-state">{t('customers.allSettled')}</p>{/if}
       </section>

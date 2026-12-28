@@ -5,6 +5,7 @@
   import { t } from '../../lib/i18n.svelte';
   import { setting } from '../../lib/settings.svelte';
   import { drawerSessionId } from '../../lib/register.svelte';
+  import { session } from '../../lib/session.svelte';
   import { money } from '../../lib/format';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import MoneyInput from '../../lib/ui/MoneyInput.svelte';
@@ -34,7 +35,7 @@
     <p class="field-help full">{label} · {t('customers.remaining')}: <strong>{money(remaining)}</strong></p>
     <div class="field"><MoneyInput label={t('common.amount')} bind:value={amount} {decimals} min={1} max={remaining} /></div>
     <label class="field">{t('documents.paymentMethod')}<select bind:value={method}>{#each methods as item}<option value={item}>{t(`print.${item}`)}</option>{/each}</select></label>
-    <p class="field-help full">{t(sessionId !== null ? 'customers.collectIntoRegister' : 'customers.collectNoRegister')}</p>
+    {#if !session.noRegisters}<p class="field-help full">{t(sessionId !== null ? 'customers.collectIntoRegister' : 'customers.collectNoRegister')}</p>{/if}
   </div></fieldset></form>
   {#snippet footer()}
     <button type="button" disabled={pending} onclick={() => open = false}>{t('common.cancel')}</button>

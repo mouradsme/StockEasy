@@ -10,7 +10,7 @@ pub fn load_session(connection: &Connection, id: Option<i64>) -> Result<Option<S
     let Some(id) = id else { return Ok(None); };
     let mut session = connection.query_row(
         "SELECT u.id,u.username,u.display_name,u.role_id,r.is_admin,u.language FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=? AND u.active=1",
-        [id], |row| Ok(Session { user_id: row.get(0)?, username: row.get(1)?, display_name: row.get(2)?, role_id: row.get(3)?, is_admin: row.get(4)?, language: row.get(5)?, permissions: vec![] }),
+        [id], |row| Ok(Session { user_id: row.get(0)?, username: row.get(1)?, display_name: row.get(2)?, role_id: row.get(3)?, is_admin: row.get(4)?, language: row.get(5)?, permissions: vec![], no_registers: false }),
     ).optional()?;
     if let Some(session) = &mut session {
         if session.is_admin { session.permissions = permissions::ALL.iter().map(|permission| permission.to_string()).collect(); }
@@ -36,6 +36,16 @@ pub fn auto_user(connection: &Connection) -> Result<Option<i64>> {
     let Some(id) = setting("auth.ownerId")?.and_then(|value| value.parse::<i64>().ok()) else { return Ok(None); };
     let active: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND active=1)", [id], |row| row.get(0))?;
     Ok(active.then_some(id))
+}
+
+/// The account the no-login build works in: the recorded owner if it is an active administrator,
+/// otherwise the first active administrator (nobody can sign out of a limited account there).
+pub fn owner(connection: &Connection) -> Result<Option<i64>> {
+    Ok(connection.query_row(
+        "SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id WHERE u.active=1 AND r.is_admin=1
+         ORDER BY u.id!=COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key='auth.ownerId'),0), u.id LIMIT 1",
+        [], |row| row.get(0),
+    ).optional()?)
 }
 
 fn verify(password: &str, encoded: &str) -> Result<()> {

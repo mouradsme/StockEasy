@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { settingEnabled } from '../lib/settings.svelte';
+  import { stockIgnored, settingEnabled } from '../lib/settings.svelte';
   import { date as formatDate, group, quantity } from '../lib/format';
-  import { onMount, untrack } from 'svelte';
-  import { Search, ScanBarcode, Plus, Trash2, ShoppingBasket, CreditCard, Printer, History, RotateCcw, ChevronLeft, ChevronRight, UserRound, UserPlus, Check, X, Minus, Tag, Percent } from 'lucide-svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { Search, ScanBarcode, Plus, Trash2, ShoppingBasket, CreditCard, Printer, History, RotateCcw, ChevronLeft, ChevronRight, UserRound, UserPlus, Check, X, Minus, Tag, Percent, Tags, ChevronUp, ChevronDown } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { t, locale } from '../lib/i18n.svelte';
-  import { can } from '../lib/session.svelte';
+  import { can, session } from '../lib/session.svelte';
   import { register, autoRegister } from '../lib/register.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { setting } from '../lib/settings.svelte';
@@ -20,8 +20,15 @@
   import PaymentDialog, { type SaleResult } from './PaymentDialog.svelte';
   import RefundDialog from './RefundDialog.svelte';
   import FormulaQtyDialog from './parts/FormulaQtyDialog.svelte';
-  import { listAttributes, salePlan, type Attribute, type CategoryInfo } from '../lib/catalog/catalog';
-  let { ondirty }: { ondirty?:(dirty:boolean)=>void } = $props();
+  import { arrowKeys } from '../lib/ui/keyboard';
+  import PriceDialog from './parts/PriceDialog.svelte';
+  import VariantDialog from './parts/VariantDialog.svelte';
+  import { unitSymbol, listAttributes, salePlan, type Attribute, type CategoryInfo } from '../lib/catalog/catalog';
+  let { active = true, ondirty }: { active?:boolean; ondirty?:(dirty:boolean)=>void } = $props();
+  function intoTopbar(node: HTMLElement) {
+    document.getElementById('topbar-extra')?.append(node);
+    return { destroy: () => node.remove() };
+  }
   interface Level { id:number; name:string; isDefault:boolean }
   interface Customer { id:number; name:string; priceLevelId:number|null; active:boolean }
   interface Ticket { id:number; number:string; date:string; totalTtc:number; status:string }
@@ -30,6 +37,12 @@
   let attributes = $state<Attribute[]>([]);
   let formulaProduct = $state<Product|null>(null);
   let formulaOpen = $state(false);
+  let unpriced = $state<Product|null>(null);
+  let priceOpen = $state(false);
+  let parent = $state<Product|null>(null);
+  let variantsOpen = $state(false);
+  /** Products in this sale whose price was typed at the counter. */
+  const typed = new Set<number>();
   let levels = $state<Level[]>([]);
   let query = $state('');
   let categoryId = $state<number|null>(null);
@@ -75,7 +88,7 @@
     const request = ++generation;
     loading = true;
     try {
-      const result = await execute<{rows:Product[];total:number}>('search_products',{query,categoryId,limit,offset,sellable:true});
+      const result = await execute<{rows:Product[];total:number}>('search_products',{query,categoryId,limit,offset,...(query.trim() ? {sellable:true} : {grouped:true})});
       if (request === generation) { products = result.rows; totalProducts = result.total; }
     } catch (cause) { if (request === generation) error = errorMessage(cause); }
     finally { if (request === generation) loading = false; }
@@ -112,14 +125,66 @@
   });
   /** Each tariff keeps its own colour so the cashier always sees which prices are in use. */
   function tariffIndex(id:number) { return Math.max(0, levels.findIndex(level => level.id === id)) % 6; }
-  function add(product:Product, computed?:{ qty:number; detail:string }) {
+  function add(product:Product, computed?:{ qty:number; detail:string; measure?:number }) {
+    // An item with variants is only a heading: pick the variant first.
+    if (product.variantCount) { parent = product; variantsOpen = true; return; }
+    if (!product.prices.some(price => price.priceLevelId === priceLevelId)) {
+      // No price at this tariff: use the one already typed in this sale, or ask for it.
+      const line = lines.find(line => line.productId === product.id && line.typedPrice);
+      if (line) product = withPrice(product, line.unitPrice);
+      else if (can('pos.price_override')) { unpriced = product; priceOpen = true; return; }
+      else { error = t('errors.priceMissing'); return; }
+      typed.add(product.id);
+    }
     // Products sold by length, area or volume, or with counter attributes, first ask for the pieces and values.
     if (!computed && salePlan(product, categories, attributes)) {
-      if (!product.prices.some(price => price.priceLevelId === priceLevelId)) { error = t('errors.priceMissing'); return; }
       formulaProduct = product; formulaOpen = true; return;
     }
-    try { lines = addProduct(lines,product,priceLevelId,computed); error = ''; lastSale = null; }
+    try {
+      lines = addProduct(lines,product,priceLevelId,computed).map(line => typed.has(line.productId) ? { ...line, typedPrice:true } : line);
+      error = ''; lastSale = null; readyForNext();
+    }
     catch (cause) { error = errorMessage(cause); }
+  }
+  function withPrice(product:Product, price:number):Product {
+    return { ...product, prices:[...product.prices.filter(item => item.priceLevelId !== priceLevelId), { priceLevelId, price }] };
+  }
+  async function priced(price:number, keep:boolean) {
+    if (!unpriced) return;
+    if (keep) await execute('set_price', { productId:unpriced.id, priceLevelId, price });
+    const product = withPrice(unpriced, price);
+    products = products.map(item => item.id === product.id && keep ? product : item);
+    typed.add(product.id);
+    priceOpen = false; // before the quantity dialog of articles sold by length or area opens
+    await tick();
+    add(product);
+  }
+  async function pickVariant(variant:Product) {
+    variantsOpen = false;
+    await tick();
+    add(variant);
+  }
+  // Hidden to leave the room to the articles; the button shows which category filters them.
+  let showCategories = $state(false);
+  let searchInput = $state<HTMLInputElement>();
+  let grid = $state<HTMLDivElement>();
+  let payButton = $state<HTMLButtonElement>();
+  const autofocus = (node:HTMLInputElement) => { setTimeout(() => node.focus()); };
+  const toSearch = () => searchInput?.focus();
+  // After the dialogs have closed and given the focus back to where they were opened from.
+  const readyForNext = () => setTimeout(() => { if (!document.querySelector('dialog[open]')) toSearch(); }, 30);
+  const firstTile = () => grid?.querySelector<HTMLButtonElement>('button:not(:disabled)');
+  $effect(() => { if (active) readyForNext(); });
+  function searchKeys(event:KeyboardEvent) {
+    if (event.key === 'ArrowDown') { event.preventDefault(); firstTile()?.focus(); }
+    else if (event.key === 'Escape' && query) { event.preventDefault(); query = ''; void search(true); }
+    // Enter on an empty box moves on to the payment.
+    else if (event.key === 'Enter' && !query.trim() && lines.length) { event.preventDefault(); payButton?.focus(); }
+  }
+  function shortcuts(event:KeyboardEvent) {
+    if (!active || document.querySelector('dialog[open]')) return;
+    if (event.key === 'F2') { event.preventDefault(); toSearch(); }
+    else if (event.key === 'F9' && payButton && !payButton.disabled) { event.preventDefault(); paymentOpen = true; }
   }
   async function scan(event:SubmitEvent) {
     event.preventDefault();
@@ -127,8 +192,10 @@
     busy = true;
     try {
       const product = query.trim() ? await execute<Product|null>('lookup_barcode',{code:query.trim()}) : null;
-      if (product) { add(product); query = ''; }
+      if (product) { query = ''; add(product); }
       await search(true);
+      // A typed name is not a barcode: go on to the first article found.
+      if (!product) { busy = false; await tick(); firstTile()?.focus(); }
     } catch (cause) { error = errorMessage(cause); }
     finally { busy = false; }
   }
@@ -140,8 +207,8 @@
         const records = await Promise.all(lines.map(line => execute<Product>('get_product',{id:line.productId})));
         const updated = lines.map((line,index) => {
           const price = records[index].prices.find(price => price.priceLevelId === next);
-          if (!price) throw new Error('errors.priceMissing');
-          return {...line,unitPrice:price.price,taxRate:records[index].taxRate};
+          if (!price && !line.typedPrice) throw new Error('errors.priceMissing');
+          return {...line,unitPrice:price?.price ?? line.unitPrice,taxRate:records[index].taxRate};
         });
         lines = updated;
         priceLevelId = next;
@@ -186,29 +253,34 @@
     try { tickets = await execute<Ticket[]>('pos_recent_tickets',{limit:30}); recentOpen = true; }
     catch (cause) { error = errorMessage(cause); }
   }
-  function completed(result:SaleResult) { lines = []; discount = 0; ticketDiscountOpen = false; adjusting = null; lastSale = result; error = ''; void search(); if (setting('pos.autoPrint') === '1') void printTicket(result.id); }
-  function clear() { if (window.confirm(t('pos.clearConfirm'))) { lines = []; discount = 0; ticketDiscountOpen = false; adjusting = null; } }
+  function completed(result:SaleResult) { lines = []; typed.clear(); discount = 0; ticketDiscountOpen = false; adjusting = null; lastSale = result; error = ''; readyForNext(); void search(); if (setting('pos.autoPrint') === '1') void printTicket(result.id); }
+  function clear() { if (window.confirm(t('pos.clearConfirm'))) { lines = []; typed.clear(); discount = 0; ticketDiscountOpen = false; adjusting = null; } }
 </script>
 
+<svelte:window onkeydown={shortcuts}/>
 <div class="page pos-page tariff-{tariffIndex(priceLevelId)}">
   <h1 class="sr-only">{t('pos.title')}</h1>
-  {#if levels.length > 1}<div class="tariff-bar" role="group" aria-label={t('pos.priceLevel')}>
-    <span class="tariff-title"><Tag size={20}/>{t('pos.priceLevel')}</span>
+  <!-- The price tariffs sit in the top bar, beside the page title; this screen stays mounted while hidden. -->
+  {#if active && levels.length > 1}<div class="tariff-host"><div class="tariff-bar" role="group" aria-label={t('pos.priceLevel')} use:intoTopbar>
+    <span class="tariff-title"><Tag size={18}/>{t('pos.priceLevel')}</span>
     {#each levels as level (level.id)}<button type="button" class="tariff tariff-{tariffIndex(level.id)}" aria-pressed={priceLevelId === level.id} disabled={busy} onclick={() => reprice(level.id)}>{#if priceLevelId === level.id}<Check size={18}/>{/if}{level.name}{#if customer?.priceLevelId === level.id}<span class="pill-note" title={t('pos.customerPriceHint')}>· {t('pos.customerPrice')}</span>{/if}</button>{/each}
-  </div>{/if}
+  </div></div>{/if}
   {#if error}<p class="alert error" role="alert">{error}<button class="icon-button ghost" aria-label={t('common.close')} onclick={() => error = ''}><X size={17}/></button></p>{/if}
-  {#if !register.current && !register.loading}<div class="alert"><span>{t(autoRegister() ? 'pos.registerAutoFailed' : 'pos.registerRequired')}</span><button onclick={() => navigate('registers')}>{t('pos.openRegister')}</button></div>{/if}
+  {#if !session.noRegisters && !register.current && !register.loading}<div class="alert"><span>{t(autoRegister() ? 'pos.registerAutoFailed' : 'pos.registerRequired')}</span><button onclick={() => navigate('registers')}>{t('pos.openRegister')}</button></div>{/if}
   {#if lastSale}<div class="sale-complete" role="status"><div><strong>{t('pos.saleComplete')} · {lastSale.number}</strong><p>{t('pos.change')}: {group(fixed(lastSale.change,decimals))} {symbol}</p></div><button onclick={() => lastSale && printTicket(lastSale.id)} disabled={busy}><Printer size={18}/>{t('common.print')}</button></div>{/if}
+  {#if showCategories}
+  <div id="pos-categories" class="pill-row" role="group" aria-label={t('products.category')} use:arrowKeys>
+    <button type="button" class="pill" aria-pressed={categoryId === null} onclick={() => { categoryId = null; void search(true); }}>{t('common.all')}</button>
+    {#each categories as category (category.id)}<button type="button" class="pill" aria-pressed={categoryId === category.id} onclick={() => { categoryId = category.id; void search(true); }}>{category.name}</button>{/each}
+  </div>
+  {/if}
   <div class="pos-layout">
     <section class="pos-catalog" aria-label={t('products.title')}>
-      <form class="toolbar" onsubmit={scan}><div class="search search-field">{#if useBarcodes}<ScanBarcode size={20}/>{:else}<Search size={20}/>{/if}<input aria-label={t(useBarcodes ? 'pos.search' : 'pos.searchName')} placeholder={t(useBarcodes ? 'pos.search' : 'pos.searchName')} bind:value={query} oninput={() => void search(true)} autocomplete="off"/></div><button type="button" onclick={recent} disabled={busy}><History size={18}/>{t('pos.recentTickets')}</button></form>
-      <div class="pill-row" role="group" aria-label={t('products.category')}>
-        <button type="button" class="pill" aria-pressed={categoryId === null} onclick={() => { categoryId = null; void search(true); }}>{t('common.all')}</button>
-        {#each categories as category (category.id)}<button type="button" class="pill" aria-pressed={categoryId === category.id} onclick={() => { categoryId = category.id; void search(true); }}>{category.name}</button>{/each}
-      </div>
+      <form class="toolbar" onsubmit={scan}><div class="search search-field">{#if useBarcodes}<ScanBarcode size={20}/>{:else}<Search size={20}/>{/if}<input bind:this={searchInput} onkeydown={searchKeys} aria-label={t(useBarcodes ? 'pos.search' : 'pos.searchName')} placeholder={t(useBarcodes ? 'pos.search' : 'pos.searchName')} bind:value={query} oninput={() => void search(true)} autocomplete="off"/></div>{#if categories.length}<button type="button" class="category-toggle" class:filtering={categoryId !== null} aria-expanded={showCategories} aria-controls="pos-categories" onclick={() => showCategories = !showCategories}><Tags size={18}/>{categories.find(category => category.id === categoryId)?.name ?? t('products.category')}{#if showCategories}<ChevronUp size={16}/>{:else}<ChevronDown size={16}/>{/if}</button>{/if}<button type="button" onclick={recent} disabled={busy}><History size={18}/>{t('pos.recentTickets')}</button></form>
       {#if loading}<p role="status" class="muted">{t('common.loading')}</p>{/if}
-      <div class="product-grid" aria-busy={loading}>
-        {#each products as product}<button class="product-tile" disabled={busy || paymentOpen} onclick={() => add(product)}><span class="product-code">{#if useBarcodes}<ScanBarcode size={20}/>{/if}<span>{product.sku}</span><Plus size={16}/></span><strong>{product.name}</strong><span class="product-stock">{quantity(product.stockQty)} {product.unit}</span><span class="price">{group(fixed(product.prices.find(price => price.priceLevelId === priceLevelId)?.price ?? 0,decimals))} {symbol}</span></button>{/each}
+      <p class="keys muted">{t('pos.keys')}</p>
+      <div class="product-grid" aria-busy={loading} bind:this={grid} use:arrowKeys={toSearch}>
+        {#each products as product}<button class="product-tile" disabled={busy || paymentOpen} onclick={() => add(product)}><span class="product-code">{#if useBarcodes}<ScanBarcode size={20}/>{/if}<span>{product.sku}</span><Plus size={16}/></span><strong>{product.name}</strong>{#if product.variantCount}<span class="product-stock">{t('pos.variantCount',{count:product.variantCount})}</span>{:else}{#if !stockIgnored()}<span class="product-stock">{quantity(product.stockQty)} {product.unit}</span>{/if}<span class="price">{group(fixed(product.prices.find(price => price.priceLevelId === priceLevelId)?.price ?? 0,decimals))} {symbol}</span>{/if}</button>{/each}
       </div>
       {#if !loading && !products.length}<div class="empty-state"><ShoppingBasket size={35}/><p>{t('pos.noResults')}</p></div>{/if}
       <div class="pagination"><span class="muted">{t('common.results',{count:totalProducts})}</span><div class="button-group"><button class="row-action" title={t('common.previous')} aria-label={t('common.previous')} disabled={loading || offset === 0} onclick={() => {offset -= limit; void search();}}><ChevronLeft size={18}/>{t('common.previous')}</button><button class="row-action" title={t('common.next')} aria-label={t('common.next')} disabled={loading || offset+limit >= totalProducts} onclick={() => {offset += limit; void search();}}>{t('common.next')}<ChevronRight size={18}/></button></div></div>
@@ -219,8 +291,8 @@
         {#each lines as line,index (line.key)}<div class="receipt-line" class:open={adjusting === line.key}>
           <div class="line-head"><strong class="line-name">{line.name}{#if line.detail}<small class="line-detail"> {line.detail}</small>{/if}</strong><strong class="line-total">{group(fixed(totals.rows[index]?.ttc ?? 0,decimals))} {symbol}</strong></div>
           <div class="line-controls">
-            <div class="stepper"><button type="button" class="step" aria-label={t('pos.less',{name:line.name})} disabled={line.qty <= 1000} onclick={() => line.qty = Math.max(1000, line.qty - 1000)}><Minus size={20}/></button><QtyInput aria-label={t('pos.quantityOf',{name:line.name})} bind:value={line.qty} min={1} required/><button type="button" class="step" aria-label={t('pos.more',{name:line.name})} onclick={() => line.qty += 1000}><Plus size={20}/></button></div>
-            <span class="each muted">× {group(fixed(line.unitPrice,decimals))}{#if line.discount > 0}<span class="badge success">−{fixed(line.discount,2)} %</span>{/if}</span>
+            <div class="stepper"><button type="button" class="step" aria-label={t('pos.less',{name:line.name})} disabled={line.qty <= 1000} onclick={() => line.qty = Math.max(1000, line.qty - 1000)}><Minus size={20}/></button><input class="whole-qty" type="number" inputmode="numeric" min="1" step="1" aria-label={t('pos.quantityOf',{name:line.name})} value={line.qty / 1000} onkeydown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); toSearch(); } }} onchange={(event) => { line.qty = Math.max(1, Math.round(event.currentTarget.valueAsNumber) || 1) * 1000; event.currentTarget.value = String(line.qty / 1000); }}/><button type="button" class="step" aria-label={t('pos.more',{name:line.name})} onclick={() => line.qty += 1000}><Plus size={20}/></button></div>
+            <span class="each muted">× {group(fixed(line.unitPrice,decimals))}{#if line.measure} / {unitSymbol(line.unit)}{/if}{#if line.discount > 0}<span class="badge success">−{fixed(line.discount,2)} %</span>{/if}</span>
           </div>
           <div class="line-actions">
             {#if can('pos.price_override') || can('pos.discount')}<button type="button" class="ghost small" aria-expanded={adjusting === line.key} onclick={() => adjusting = adjusting === line.key ? null : line.key}><Tag size={16}/>{t('pos.adjust')}</button>{/if}
@@ -239,14 +311,16 @@
         <div class="receipt-total"><span>{t('pos.total')}</span><span>{group(fixed(totals.ttc,decimals))} {symbol}</span></div>
         {#if totals.tax > 0}<p class="tax-row">{t('pos.taxIncluded',{amount:`${group(fixed(totals.tax,decimals))} ${symbol}`})}</p>{/if}
         {#if totals.error}<p class="alert error" role="alert">{totals.error}</p>{/if}
-        <button class="primary pay" disabled={!lines.length || !register.current || busy || !!totals.error} onclick={() => paymentOpen = true}><CreditCard size={20}/>{t('pos.pay')}</button>
+        <button bind:this={payButton} class="primary pay" disabled={!lines.length || (!session.noRegisters && !register.current) || busy || !!totals.error} onclick={() => paymentOpen = true}><CreditCard size={20}/>{t('pos.pay')}</button>
         <button class="ghost clear" disabled={!lines.length || busy} onclick={clear}><Trash2 size={16}/>{t('pos.clear')}</button>
       </footer>
     </section>
   </div>
 </div>
 
-{#if register.current}<PaymentDialog bind:open={paymentOpen} sessionId={register.current.id} total={totals.ttc} {lines} {discount} {priceLevelId} customerId={customer?.id ?? null} customerName={customer?.name ?? null} onpickcustomer={() => { customerOpen = true; creatingCustomer = false; customerQuery = ''; void findCustomers(true); }} onnewcustomer={() => { customerOpen = true; customerQuery = ''; startCustomer(); }} oncomplete={completed}/>{/if}
+{#if register.current || session.noRegisters}<PaymentDialog bind:open={paymentOpen} sessionId={register.current?.id ?? null} total={totals.ttc} {lines} {discount} {priceLevelId} customerId={customer?.id ?? null} customerName={customer?.name ?? null} onpickcustomer={() => { customerOpen = true; creatingCustomer = false; customerQuery = ''; void findCustomers(true); }} onnewcustomer={() => { customerOpen = true; customerQuery = ''; startCustomer(); }} oncomplete={completed}/>{/if}
+<VariantDialog bind:open={variantsOpen} product={parent} {priceLevelId} {decimals} {symbol} onpick={pickVariant}/>
+<PriceDialog bind:open={priceOpen} product={unpriced} tariff={levels.find(level => level.id === priceLevelId)?.name ?? ''} {decimals} onconfirm={priced}/>
 <FormulaQtyDialog bind:open={formulaOpen} product={formulaProduct} {categories} {attributes} onconfirm={computed => { if (formulaProduct) add(formulaProduct, computed); }}/>
 <Dialog bind:open={customerOpen} title={t(creatingCustomer ? 'customers.new' : 'pos.customer')} busy={savingCustomer}>
   {#if creatingCustomer}
@@ -254,7 +328,7 @@
       {#if customerError}<p class="alert error" role="alert">{customerError}</p>{/if}
       <fieldset disabled={savingCustomer}>
         <div class="form-grid">
-          <label class="field full">{t('customers.name')}<input bind:value={draft.name} required maxlength={300} autocomplete="off"/></label>
+          <label class="field full">{t('customers.name')}<input use:autofocus bind:value={draft.name} required maxlength={300} autocomplete="off"/></label>
           <label class="field">{t('customers.phone')}<input type="tel" bind:value={draft.phone} maxlength={2000} autocomplete="off"/></label>
           <label class="field">{t('customers.nif')}<input bind:value={draft.nif} maxlength={2000} autocomplete="off"/></label>
           <label class="field full">{t('customers.address')}<input bind:value={draft.address} maxlength={2000} autocomplete="off"/></label>
@@ -266,8 +340,8 @@
       <div class="quick-actions"><button type="button" disabled={savingCustomer} onclick={() => creatingCustomer = false}>{t('common.back')}</button><button type="submit" disabled={savingCustomer || !draft.name.trim()}><Check size={17}/>{t(savingCustomer ? 'common.saving' : 'pos.createAndSelect')}</button></div>
     </form>
   {:else}
-    <form class="toolbar customer-search" onsubmit={event => {event.preventDefault(); void findCustomers(true);}}><input class="search" aria-label={t('common.search')} placeholder={t('customers.search')} bind:value={customerQuery} oninput={() => void findCustomers(true)}/><button type="submit" class="icon-button" aria-label={t('common.search')} title={t('common.search')}><Search size={18}/></button>{#if can('customers.edit')}<button type="button" class="primary" onclick={startCustomer}><UserPlus size={17}/>{t('customers.new')}</button>{/if}</form>
-    <div class="customer-list">
+    <form class="toolbar customer-search" onsubmit={event => {event.preventDefault(); void findCustomers(true);}}><input class="search" data-search aria-label={t('common.search')} placeholder={t('customers.search')} bind:value={customerQuery} oninput={() => void findCustomers(true)}/><button type="submit" class="icon-button" aria-label={t('common.search')} title={t('common.search')}><Search size={18}/></button>{#if can('customers.edit')}<button type="button" class="primary" onclick={startCustomer}><UserPlus size={17}/>{t('customers.new')}</button>{/if}</form>
+    <div class="customer-list" data-arrows use:arrowKeys>
       <button class="ghost" aria-pressed={!customer} onclick={() => reprice(levels.find(level => level.isDefault)?.id ?? priceLevelId,null)}><UserRound size={17}/>{t('pos.walkIn')}</button>
       {#each customers as selected}<button aria-pressed={customer?.id === selected.id} onclick={() => reprice(selected.priceLevelId ?? levels.find(level => level.isDefault)?.id ?? priceLevelId,selected)} disabled={busy}><UserRound size={17}/>{selected.name}{#if selected.priceLevelId !== null}<span class="badge">{levels.find(level => level.id === selected.priceLevelId)?.name}</span>{/if}</button>{/each}
       {#if !customers.length && customerQuery.trim() && can('customers.edit')}<button type="button" class="ghost create-from-search" onclick={startCustomer}><UserPlus size={17}/>{t('pos.createNamed',{name:customerQuery.trim()})}</button>{/if}
@@ -276,9 +350,9 @@
   {/if}
 </Dialog>
 <Dialog bind:open={recentOpen} title={t('pos.recentTickets')} wide>
-  <div class="table-wrap"><table><thead><tr><th>{t('common.number')}</th><th>{t('common.date')}</th><th>{t('pos.total')}</th><th>{t('common.actions')}</th></tr></thead><tbody>{#each tickets as ticket}<tr><td>{ticket.number}</td><td>{formatDate(ticket.date)}</td><td class="numeric">{group(fixed(ticket.totalTtc,decimals))}</td><td><div class="actions"><button class="row-action" disabled={busy} title={t('pos.reprint')} aria-label={t('pos.reprint')} onclick={() => printTicket(ticket.id)}><Printer size={17}/>{t('pos.reprint')}</button>{#if can('pos.refund')}<button class="row-action" title={t('pos.refund')} aria-label={t('pos.refund')} disabled={!register.current || ticket.status !== 'validated'} onclick={() => {refundTicket = ticket.id; recentOpen = false; refundOpen = true;}}><RotateCcw size={17}/>{t('pos.refund')}</button>{/if}</div></td></tr>{/each}</tbody></table></div>
+  <div class="table-wrap"><table><thead><tr><th>{t('common.number')}</th><th>{t('common.date')}</th><th>{t('pos.total')}</th><th>{t('common.actions')}</th></tr></thead><tbody>{#each tickets as ticket}<tr><td>{ticket.number}</td><td>{formatDate(ticket.date)}</td><td class="numeric">{group(fixed(ticket.totalTtc,decimals))}</td><td><div class="actions"><button class="row-action" disabled={busy} title={t('pos.reprint')} aria-label={t('pos.reprint')} onclick={() => printTicket(ticket.id)}><Printer size={17}/>{t('pos.reprint')}</button>{#if can('pos.refund')}<button class="row-action" title={t('pos.refund')} aria-label={t('pos.refund')} disabled={(!session.noRegisters && !register.current) || ticket.status !== 'validated'} onclick={() => {refundTicket = ticket.id; recentOpen = false; refundOpen = true;}}><RotateCcw size={17}/>{t('pos.refund')}</button>{/if}</div></td></tr>{/each}</tbody></table></div>
 </Dialog>
-{#if register.current && refundTicket}<RefundDialog bind:open={refundOpen} sessionId={register.current.id} ticketId={refundTicket} onrefunded={() => void search()}/>{/if}
+{#if (register.current || session.noRegisters) && refundTicket}<RefundDialog bind:open={refundOpen} sessionId={register.current?.id ?? null} ticketId={refundTicket} onrefunded={() => void search()}/>{/if}
 
 <style>
   .search-field { display:flex; align-items:center; gap:.6rem; padding-inline-start:.75rem; border:1px solid var(--border); background:var(--surface); border-radius:var(--radius); }
@@ -288,6 +362,10 @@
   .product-code { width:100%; display:flex; gap:.4rem; align-items:center; color:var(--muted); font-size:.76rem; }
   .product-code span { flex:1; overflow-wrap:anywhere; }
   .product-stock { color:var(--muted); font-size:.8rem; }
+  .category-toggle.filtering { border-color:var(--primary); color:var(--primary); }
+  .keys { font-size:.8rem; margin:0 0 .5rem; }
+  .product-tile:focus-visible { outline:3px solid var(--primary); outline-offset:2px; }
+  .whole-qty { width:5rem; text-align:center; }
   .line-detail { color:var(--muted); font-weight:500; margin-inline-start:.35em; }
   .product-tile strong { font-weight:600; }
   .receipt-header h2 { display:flex; gap:.5rem; align-items:center; font-size:1rem; }

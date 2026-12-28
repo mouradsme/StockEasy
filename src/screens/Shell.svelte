@@ -4,7 +4,7 @@
   import { t } from '../lib/i18n.svelte';
   import { can, session, logout } from '../lib/session.svelte';
   import { router, navigate, confirmNavigation, type Route } from '../lib/router.svelte';
-  import { loadSettings, setting } from '../lib/settings.svelte';
+  import { stockIgnored, loadSettings, setting } from '../lib/settings.svelte';
   import { register, refreshRegister } from '../lib/register.svelte';
   import { errorMessage } from '../lib/errors';
   import { ensureTemplates } from '../lib/templateSeed';
@@ -40,18 +40,18 @@
       { route:'dashboard', icon:LayoutDashboard, allowed:can('dashboard.view') } ] },
     { heading:'sales', items:[
       { route:'pos', icon:ShoppingBasket, allowed:can('pos.sell') },
-      { route:'registers', icon:Wallet, allowed:can('registers.operate') || can('registers.manage') } ] },
+      { route:'registers', icon:Wallet, allowed:!session.noRegisters && (can('registers.operate') || can('registers.manage')) } ] },
     { heading:'catalog', items:[
       { route:'products', icon:Package, allowed:can('products.view') },
-      { route:'stock', icon:Boxes, allowed:can('stock.view') },
-      { route:'supply', icon:Truck, allowed:can('supply.view') } ] },
+      { route:'stock', icon:Boxes, allowed:!stockIgnored() && can('stock.view') },
+      { route:'supply', icon:Truck, allowed:!stockIgnored() && can('supply.view') } ] },
     { heading:'management', items:[
       { route:'documents', icon:Files, allowed:can('documents.view') || can('documents.create') || can('stock.receive') },
       { route:'customers', icon:UsersRound, allowed:can('customers.edit') || can('documents.view') || can('customers.debts') },
       { route:'journal', icon:ChartNoAxesCombined, allowed:can('journal.view') || can('journal.activity') } ] },
     { heading:'administration', items:[
       { route:'templates', icon:Printer, allowed:can('templates.edit') },
-      { route:'users', icon:ShieldCheck, allowed:can('users.manage') },
+      { route:'users', icon:ShieldCheck, allowed:can('users.manage') && !session.noLogin },
       { route:'settings', icon:Settings2, allowed:can('settings.edit') },
       { route:'preferences', icon:SlidersHorizontal, allowed:true } ] }
   ].map(group => ({ ...group, items:group.items.filter(item => item.allowed) })).filter(group => group.items.length));
@@ -93,15 +93,15 @@
     <div class="sidebar-footer">
       <div class="user-chip"><span class="avatar" aria-hidden="true">{initials}</span><span class="user-meta"><strong class="truncate">{session.user?.displayName}</strong><small class="truncate">{session.user?.username}</small></span></div>
       <!-- Without sign-in the app always opens as the owner, so there is nothing to sign out of. -->
-      {#if setting('auth.required', '1') !== '0'}<button class="ghost logout" title={collapsed ? t('common.logout') : undefined} onclick={signOut} disabled={loggingOut}><LogOut size={18}/><span class="nav-label">{t('common.logout')}</span></button>{/if}
+      {#if !session.noLogin && setting('auth.required', '1') !== '0'}<button class="ghost logout" title={collapsed ? t('common.logout') : undefined} onclick={signOut} disabled={loggingOut}><LogOut size={18}/><span class="nav-label">{t('common.logout')}</span></button>{/if}
       <button class="ghost collapse-toggle" aria-label={t(collapsed ? 'nav.expand' : 'nav.collapse')} title={t(collapsed ? 'nav.expand' : 'nav.collapse')} aria-expanded={!collapsed} onclick={toggleSidebar}>{#if collapsed}<PanelLeftOpen size={18}/>{:else}<PanelLeftClose size={18}/><span class="nav-label">{t('nav.collapse')}</span>{/if}</button>
     </div>
   </aside>
   <main class="main-content">
-    <header class="topbar"><div class="topbar-title">{#if setting('company.name', '')}<span class="muted">{setting('company.name', '')}</span><span class="crumb-sep" aria-hidden="true">/</span>{/if}<strong>{t(`nav.${navPage}`)}</strong></div><div class="topbar-actions"><NotificationCenter/><button class="ghost register-pill" onclick={() => navigate('registers')} disabled={!can('registers.operate') && !can('registers.manage')}><Wallet size={17}/><span class:success={!!register.current} class="badge">{t(register.current ? 'registers.opened' : 'registers.noSession')}</span>{#if register.current}<span class="muted">{t('registers.session')} {register.current.id}</span>{/if}</button></div></header>
+    <header class="topbar"><div class="topbar-title">{#if setting('company.name', '')}<span class="muted">{setting('company.name', '')}</span><span class="crumb-sep" aria-hidden="true">/</span>{/if}<strong>{t(`nav.${navPage}`)}</strong><div id="topbar-extra"></div></div><div class="topbar-actions"><NotificationCenter/>{#if !session.noRegisters}<button class="ghost register-pill" onclick={() => navigate('registers')} disabled={!can('registers.operate') && !can('registers.manage')}><Wallet size={17}/><span class:success={!!register.current} class="badge">{t(register.current ? 'registers.opened' : 'registers.noSession')}</span>{#if register.current}<span class="muted">{t('registers.session')} {register.current.id}</span>{/if}</button>{/if}</div></header>
     {#if error}<div class="page"><p class="alert error" role="alert">{error}</p><button onclick={initialize}><RefreshCw size={18}/>{t('common.retry')}</button></div>{/if}
     {#if loading}<p class="page" role="status">{t('common.loading')}</p>{:else if !error}
-      {#if can('pos.sell')}<div hidden={page !== 'pos'}><Pos ondirty={value => cartDirty = value}/></div>{/if}
+      {#if can('pos.sell')}<div hidden={page !== 'pos'}><Pos active={page === 'pos'} ondirty={value => cartDirty = value}/></div>{/if}
       {#if page === 'dashboard'}<Dashboard/>
       {:else if page === 'customer'}{#key router.params.id}<CustomerDetail/>{/key}
       {:else if page === 'supplier'}{#key router.params.id}<SupplierDetail/>{/key}
@@ -142,7 +142,8 @@
     .collapsed .sidebar nav button, .collapsed .sidebar-footer button { justify-content:center; padding-inline:0; }
     .collapsed .user-chip { justify-content:center; padding-inline:0; }
   }
-  .topbar-title { display:flex; align-items:center; gap:.5rem; min-width:0; font-size:.95rem; }
+  .topbar-title { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; min-width:0; font-size:.95rem; }
+  #topbar-extra:not(:empty) { margin-inline-start:1rem; }
   .crumb-sep { color:var(--border); }
   .register-pill { gap:.5rem; }
   .topbar-actions { display:flex; align-items:center; gap:.35rem; }

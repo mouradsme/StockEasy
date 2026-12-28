@@ -1,5 +1,5 @@
 import { execute } from './api';
-import { can } from './session.svelte';
+import { can, session } from './session.svelte';
 import { setting, saveSettings } from './settings.svelte';
 import { t, locale } from './i18n.svelte';
 import { presetTemplate } from './print/presets';
@@ -29,7 +29,7 @@ export function ensureTemplates(): Promise<number> {
     let added = 0;
     for (const [kind, preset] of Object.entries(starters) as [TemplateKind, string][]) {
       const body = presetTemplate(preset);
-      if (existing.has(kind) || !body) continue;
+      if (existing.has(kind) || !body || (kind === 'zreport' && session.noRegisters)) continue;
       await execute('save_template', { id: null, kind, name: t(`templates.presets.${preset}.name`), language: locale.code, body, isDefault: true });
       added++;
     }

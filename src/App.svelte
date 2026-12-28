@@ -20,9 +20,14 @@
     loading = true;
     error = '';
     try {
-      const status = await execute<{ needsAdmin: boolean }>('setup_status');
+      const status = await execute<{ needsAdmin: boolean; noLogin?: boolean; noRegisters?: boolean }>('setup_status');
       needsAdmin = status.needsAdmin;
-      if (!needsAdmin && await loadSession()) { await loadSettings(); await refreshRegister(); }
+      session.noLogin = status.noLogin === true;
+      session.noRegisters = status.noRegisters === true;
+      if (!needsAdmin) {
+        if (await loadSession()) { await loadSettings(); await refreshRegister(); }
+        else if (session.noLogin) error = t('errors.noOwner'); // never fall back to a sign-in screen
+      }
     } catch (cause) { error = errorMessage(cause); }
     finally { loading = false; }
   }

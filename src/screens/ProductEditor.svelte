@@ -20,7 +20,7 @@
   import { navigate, router } from '../lib/router.svelte';
   import MoneyInput from '../lib/ui/MoneyInput.svelte';
   import QtyInput from '../lib/ui/QtyInput.svelte';
-  import { UNITS, listAttributes, listBrands, type Attribute, type Brand } from '../lib/catalog/catalog';
+  import { SIZE_UNITS, convertSize, UNITS, listAttributes, listBrands, type Attribute, type Brand } from '../lib/catalog/catalog';
   import Variants from './parts/Variants.svelte';
 
   let { id = router.params.id ? Number(router.params.id) : null, parentId = null, onsaved = () => navigate('products'), embedded = false, onclose = () => navigate('products'), onedit }:
@@ -38,6 +38,13 @@
   let generalMinimum = $state(0);
   // A new product only asks for the essentials; reference, VAT, minimum and supplier come from the settings and can be changed when editing.
   const creating = $derived(id === null);
+  /** Units picked for sizes typed in something else than the attribute's own unit. */
+  let sizeUnits = $state<Record<number, string>>({});
+  const inAttributeUnit = (item: { attributeId: number; value: string }) => {
+    const attribute = attributes.find(entry => entry.id === item.attributeId);
+    const chosen = sizeUnits[item.attributeId];
+    return attribute?.dimension && chosen ? { ...item, value: convertSize(item.value, chosen, attribute.unit || 'm') } : item;
+  };
   let suppliers = $state<{ id: number; name: string }[]>([]);
   let levels = $state<PriceLevel[]>([]);
   let categories = $state<Category[]>([]);
@@ -51,7 +58,7 @@
   let alive = true;
 
   async function load() {
-    loading = true; error = '';
+    loading = true; error = ''; sizeUnits = {};
     try {
       const [nextBrands, nextAttributes, parent] = await Promise.all([
         listBrands().catch(() => []), listAttributes().catch(() => []),
@@ -89,7 +96,7 @@
     if (pending || loading || !ready || !can('products.edit')) return;
     pending = true; error = ''; saved = false;
     try {
-      await execute('save_product', { ...product, attributes: (product.attributes ?? []).filter(item => item.value.trim() || attributes.find(entry => entry.id === item.attributeId)?.atSale), id, initialStock: id === null && can('stock.adjust') ? initialStock : null });
+      await execute('save_product', { ...product, attributes: (product.attributes ?? []).filter(item => item.value.trim() || attributes.find(entry => entry.id === item.attributeId)?.atSale).map(inAttributeUnit), id, initialStock: id === null && can('stock.adjust') ? initialStock : null });
       saved = true; onsaved();
     } catch (cause) { error = errorMessage(cause); }
     finally { pending = false; }
@@ -125,8 +132,9 @@
         <div class="form-grid">
           {#each product.attributes ?? [] as item, index (item.attributeId)}
             {@const attribute = attributes.find(entry => entry.id === item.attributeId)}
-            <div class="field"><label for={`${editorId}-attr-${item.attributeId}`}>{attribute?.name ?? '?'}{attribute?.unit ? ` (${attribute.unit})` : ''}</label>
+            <div class="field"><label for={`${editorId}-attr-${item.attributeId}`}>{attribute?.name ?? '?'}{attribute?.unit && !attribute.dimension ? ` (${attribute.unit})` : ''}</label>
               <div class="toolbar attribute-row"><input id={`${editorId}-attr-${item.attributeId}`} bind:value={product.attributes![index].value} maxlength={100} list={`${editorId}-values-${item.attributeId}`} placeholder={attribute?.atSale ? t('products.atSale') : ''} />
+              {#if attribute?.dimension}<select class="size-unit" aria-label={`${t('products.attributeUnit')} ${attribute.name}`} value={sizeUnits[item.attributeId] ?? (attribute.unit || 'm')} onchange={(event) => sizeUnits[item.attributeId] = event.currentTarget.value}>{#each !attribute.unit || SIZE_UNITS.includes(attribute.unit) ? SIZE_UNITS : [attribute.unit, ...SIZE_UNITS] as option}<option value={option}>{option}</option>{/each}</select>{/if}
               <button type="button" class="icon-button" title={t('common.delete')} aria-label={`${t('common.delete')} ${attribute?.name ?? ''}`} onclick={() => product.attributes = (product.attributes ?? []).filter(entry => entry.attributeId !== item.attributeId)}><Trash2 size={16} /></button></div>
               <datalist id={`${editorId}-values-${item.attributeId}`}>{#each attribute?.values ?? [] as value}<option {value}></option>{/each}</datalist>
             </div>
@@ -159,4 +167,5 @@
 <style>
   .attribute-row { flex-wrap: nowrap; }
   .variant-of { margin-block: .5rem; }
+  .size-unit { width: auto; }
 </style>

@@ -10,6 +10,9 @@ pub struct Session {
     pub is_admin: bool,
     pub permissions: Vec<String>,
     pub language: String,
+    /// The `no-registers` build: money never goes to a till.
+    #[serde(skip)]
+    pub no_registers: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -51,6 +54,8 @@ pub struct LineInput {
     pub discount: i64, pub tax_rate: Option<i64>,
     /// Extra text printed after the product name, such as "462 Pcs × 4.50".
     #[serde(default)] pub detail: Option<String>,
+    /// The measure of one piece, in billionths of the unit; 0 for a line that is not measured.
+    #[serde(default)] pub measure: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,6 +72,7 @@ pub struct DocumentLine {
     pub qty: i64, pub unit_price: i64, pub tax_rate: i64, pub discount: i64,
     pub total_ht: i64, pub total_tax: i64, pub total_ttc: i64,
     pub detail: String,
+    pub measure: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -85,7 +91,7 @@ pub struct PaymentInput { pub method: String, pub amount: i64 }
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckoutInput {
-    pub session_id: i64, pub customer_id: Option<i64>, pub price_level_id: i64,
+    #[serde(default)] pub session_id: Option<i64>, pub customer_id: Option<i64>, pub price_level_id: i64,
     pub discount: i64, pub lines: Vec<LineInput>, pub payments: Vec<PaymentInput>,
     #[serde(default)] pub on_account: bool, #[serde(default)] pub due_date: Option<String>,
 }

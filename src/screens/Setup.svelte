@@ -3,12 +3,13 @@
   import { execute } from '../lib/api';
   import { t, locale } from '../lib/i18n.svelte';
   import { errorMessage } from '../lib/errors';
+  import { session } from '../lib/session.svelte';
   let { oncomplete }: { oncomplete: () => Promise<void> } = $props();
   /**
    * First start. The owner chooses between accounts with passwords (several people, each signing in) and no
    * sign-in at all (the app opens straight into the owner's account). Sign-in can be turned on later in Users.
    */
-  let mode = $state<'accounts' | 'open' | null>(null);
+  let mode = $state<'accounts' | 'open' | null>(session.noLogin ? 'open' : null); // no choice without sign-in
   let username = $state('');
   let displayName = $state('');
   let password = $state('');
@@ -42,17 +43,17 @@
     <button type="button" class="mode" onclick={() => mode = 'accounts'}><KeyRound size={26} /><span><strong>{t('setup.accountsMode')}</strong><small>{t('setup.accountsModeHint')}</small></span></button>
   </div>
 {:else}
-  <h1>{t(mode === 'accounts' ? 'setup.administrator' : 'setup.openMode')}</h1>
+  <h1>{t(session.noLogin ? 'setup.ownerTitle' : mode === 'accounts' ? 'setup.administrator' : 'setup.openMode')}</h1>
   <form onsubmit={submit} class="auth-form">
     {#if mode === 'accounts'}<label class="field">{t('setup.username')}<input bind:value={username} required maxlength="80" autocomplete="username"/></label>{/if}
     <label class="field">{t(mode === 'accounts' ? 'setup.displayName' : 'setup.ownerName')}<input bind:value={displayName} required maxlength="160" autocomplete="name"/></label>
     {#if mode === 'accounts'}
       <label class="field">{t('setup.password')}<input type="password" bind:value={password} required minlength="10" autocomplete="new-password"/></label>
       <label class="field">{t('setup.confirmPassword')}<input type="password" bind:value={confirmation} required minlength="10" autocomplete="new-password"/></label>
-    {:else}<p class="field-help">{t('setup.openModeLater')}</p>{/if}
+    {:else if !session.noLogin}<p class="field-help">{t('setup.openModeLater')}</p>{/if}
     {#if error}<p class="alert error" role="alert">{error}</p>{/if}
     <button type="submit" disabled={busy}><UserPlus size={18}/>{t(busy ? 'common.saving' : 'setup.submit')}</button>
-    <button type="button" class="ghost" disabled={busy} onclick={() => { mode = null; error = ''; }}><ArrowLeft size={18} class="flip"/>{t('common.back')}</button>
+    {#if !session.noLogin}<button type="button" class="ghost" disabled={busy} onclick={() => { mode = null; error = ''; }}><ArrowLeft size={18} class="flip"/>{t('common.back')}</button>{/if}
   </form>
 {/if}
 

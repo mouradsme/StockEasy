@@ -134,18 +134,36 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
                 #[serde(flatten)] page: common::Page, category_id: Option<i64>, #[serde(default)] include_inactive: bool,
                 /// Leave out items whose variants are sold instead (the till and document pickers).
                 #[serde(default)] sellable: bool,
+                /// The till lists an item once; its variants are picked from it.
+                #[serde(default)] grouped: bool,
                 #[serde(default)] brand_id: Option<i64>, #[serde(default)] parent_id: Option<i64>,
             }
             let input: Input = common::decode(payload)?;
             common::page(input.page.limit, input.page.offset)?;
-            let query = format!("%{}%", input.page.query);
-            let filter = "FROM products p WHERE (?2 IS NULL OR category_id=?2) AND (?3=1 OR active=1)
+            // Every word must be found, in any order and anywhere: "bois 6 400" finds "Bois Rouge 400cm 6eme".
+            let words: Vec<String> = input.page.query.split_whitespace().take(10).map(folded).collect();
+            let mut filter = String::from("FROM products p WHERE (?2 IS NULL OR category_id=?2) AND (?3=1 OR active=1)
                 AND (?6=0 OR NOT EXISTS(SELECT 1 FROM products v WHERE v.parent_id=p.id AND v.active=1))
                 AND (?7 IS NULL OR p.brand_id=?7) AND (?8 IS NULL OR p.parent_id=?8)
-                AND (name LIKE ?1 OR sku LIKE ?1 OR EXISTS(SELECT 1 FROM product_barcodes b WHERE b.product_id=p.id AND b.barcode LIKE ?1) OR EXISTS(SELECT 1 FROM brands r WHERE r.id=p.brand_id AND r.name LIKE ?1))";
-            let total: i64 = connection.query_row(&format!("SELECT COUNT(*) {filter}"), params![query, input.category_id, input.include_inactive, 0, 0, input.sellable, input.brand_id, input.parent_id], |row| row.get(0))?;
-            let mut statement = connection.prepare(&format!("SELECT id {filter} ORDER BY name,id LIMIT ?4 OFFSET ?5"))?;
-            let ids = statement.query_map(params![query, input.category_id, input.include_inactive, input.page.limit, input.page.offset, input.sellable, input.brand_id, input.parent_id], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+                AND (?9=0 OR p.parent_id IS NULL OR NOT EXISTS(SELECT 1 FROM products m WHERE m.id=p.parent_id AND m.active=1))");
+            // Names where the words start a word come first, so "6" lists "6eme" before "76mm".
+            let mut order = String::from("0+0");
+            for index in 0..words.len() {
+                let (word, name) = (index + 10, fold_sql("p.name"));
+                filter.push_str(&format!(" AND ({name} LIKE '%'||?{word}||'%' OR p.sku LIKE '%'||?{word}||'%'
+                    OR EXISTS(SELECT 1 FROM product_barcodes b WHERE b.product_id=p.id AND b.barcode LIKE '%'||?{word}||'%')
+                    OR EXISTS(SELECT 1 FROM brands r WHERE r.id=p.brand_id AND {} LIKE '%'||?{word}||'%'))", fold_sql("r.name")));
+                order.push_str(&format!("+((' '||{name}) LIKE '% '||?{word}||'%')"));
+            }
+            let flag = |value: bool| rusqlite::types::Value::from(value);
+            let number = |value: Option<i64>| value.map_or(rusqlite::types::Value::Null, rusqlite::types::Value::from);
+            let mut values = vec![rusqlite::types::Value::Null, number(input.category_id), flag(input.include_inactive),
+                rusqlite::types::Value::from(i64::from(input.page.limit)), rusqlite::types::Value::from(i64::from(input.page.offset)),
+                flag(input.sellable), number(input.brand_id), number(input.parent_id), flag(input.grouped)];
+            values.extend(words.into_iter().map(rusqlite::types::Value::from));
+            let total: i64 = connection.query_row(&format!("SELECT COUNT(*) {filter}"), rusqlite::params_from_iter(&values), |row| row.get(0))?;
+            let mut statement = connection.prepare(&format!("SELECT id {filter} ORDER BY {order} DESC,name,id LIMIT ?4 OFFSET ?5"))?;
+            let ids = statement.query_map(rusqlite::params_from_iter(&values), |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
             let rows = ids.into_iter().map(|id| product(connection, id)).collect::<Result<Vec<_>>>()?;
             Ok(json!({ "rows": rows, "total": total }))
         }
@@ -197,7 +215,12 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
             struct Input { id: Option<i64>, name: String, #[serde(default)] unit: String, #[serde(default)] position: i64, #[serde(default)] values: Vec<String>, #[serde(default)] at_sale: bool, #[serde(default)] dimension: String }
             let input: Input = common::decode(payload)?;
+            let previous: Option<String> = match input.id {
+                Some(id) => Some(connection.query_row("SELECT unit FROM attributes WHERE id=?", [id], |row| row.get(0))?),
+                None => None,
+            };
             let id = save_attribute(connection, input.id, &input.name, &input.unit, input.position, &input.values, true)?;
+            if let Some(previous) = previous.filter(|_| !input.dimension.is_empty()) { convert_sizes(connection, id, &previous, input.unit.trim())?; }
             connection.execute("UPDATE attributes SET at_sale=? WHERE id=?", params![input.at_sale, id])?;
             set_dimension(connection, id, &input.dimension)?;
             Ok(json!({ "id": id }))
@@ -227,6 +250,15 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             let mut levels = common::rows(connection, "SELECT id,name,position,is_default AS isDefault FROM price_levels ORDER BY position,id", [])?;
             for level in &mut levels { level["isDefault"] = json!(level["isDefault"] == 1); }
             Ok(json!(levels))
+        }
+        // The price typed at the counter for an article that had none, kept for next time.
+        "set_price" => {
+            #[derive(Deserialize)] #[serde(rename_all = "camelCase")] struct Input { product_id: i64, price_level_id: i64, price: i64 }
+            let input: Input = common::decode(payload)?;
+            money::positive(input.price)?;
+            product(connection, input.product_id)?;
+            connection.execute("INSERT INTO product_prices(product_id,price_level_id,price) VALUES(?,?,?) ON CONFLICT(product_id,price_level_id) DO UPDATE SET price=excluded.price", params![input.product_id, input.price_level_id, input.price])?;
+            Ok(json!({ "id": input.product_id }))
         }
         "save_price_level" => {
             #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
@@ -264,10 +296,35 @@ fn formula(text: &str) -> Result<()> {
 fn set_dimension(connection: &Connection, id: i64, dimension: &str) -> Result<()> {
     if !dimension.is_empty() {
         if !DIMENSIONS.contains(&dimension) { return Err(AppError::invalid("errors.invalid")); }
-        connection.execute("UPDATE attributes SET dimension='' WHERE dimension=?", [dimension])?;
     }
     connection.execute("UPDATE attributes SET dimension=? WHERE id=?", params![dimension, id])?;
     Ok(())
+}
+
+/// Rewrites the sizes products hold when their attribute changes unit, so each size stays the same.
+fn convert_sizes(connection: &Connection, attribute_id: i64, from: &str, to: &str) -> Result<()> {
+    let millimetres = |unit: &str| match unit.trim().to_lowercase().as_str() { "mm" => Some(1.0), "cm" => Some(10.0), "dm" => Some(100.0), "m" | "" => Some(1000.0), _ => None };
+    let (Some(from), Some(to)) = (millimetres(from), millimetres(to)) else { return Ok(()) };
+    if from == to { return Ok(()); }
+    let mut statement = connection.prepare("SELECT product_id,value FROM product_attributes WHERE attribute_id=?")?;
+    let rows = statement.query_map([attribute_id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    for (product_id, value) in rows {
+        let Ok(number) = value.trim().replace(',', ".").parse::<f64>() else { continue };
+        let text = format!("{:.9}", number * from / to);
+        connection.execute("UPDATE product_attributes SET value=? WHERE product_id=? AND attribute_id=?", params![text.trim_end_matches('0').trim_end_matches('.'), product_id, attribute_id])?;
+    }
+    Ok(())
+}
+
+/// Accented letters typed or left out match each other. SQLite's LIKE already ignores the case of plain letters.
+const ACCENTS: [(char, char); 12] = [('é', 'e'), ('è', 'e'), ('ê', 'e'), ('É', 'e'), ('È', 'e'), ('à', 'a'), ('â', 'a'), ('î', 'i'), ('ï', 'i'), ('ô', 'o'), ('û', 'u'), ('ç', 'c')];
+
+fn folded(word: &str) -> String {
+    word.chars().map(|letter| ACCENTS.iter().find(|(from, _)| *from == letter).map_or(letter, |(_, to)| *to)).collect()
+}
+
+fn fold_sql(column: &str) -> String {
+    ACCENTS.iter().fold(column.to_string(), |sql, (from, to)| format!("replace({sql},'{from}','{to}')"))
 }
 
 fn set_attributes(connection: &Connection, id: i64, attributes: &[ProductAttribute]) -> Result<()> {
@@ -407,9 +464,9 @@ fn import(connection: &Connection, catalog: Catalog) -> Result<Value> {
     for (position, attribute) in catalog.attributes.iter().enumerate() {
         let id = find(connection, "SELECT id FROM attributes WHERE name=?", &attribute.name)?;
         let id = save_attribute(connection, id, &attribute.name, &attribute.unit, position as i64, &attribute.values, false)?;
-        // Never takes a dimension over from an attribute the shop already chose.
-        let taken: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM attributes WHERE dimension=?1 OR (id=?2 AND dimension!=''))", params![attribute.dimension, id], |row| row.get(0))?;
-        if !attribute.dimension.is_empty() && !taken { set_dimension(connection, id, &attribute.dimension)?; }
+        // Never changes a dimension the shop already chose.
+        let chosen: bool = connection.query_row("SELECT dimension!='' FROM attributes WHERE id=?", [id], |row| row.get(0))?;
+        if !attribute.dimension.is_empty() && !chosen { set_dimension(connection, id, &attribute.dimension)?; }
     }
     for category in &catalog.categories {
         common::text(&category.name, 100)?;

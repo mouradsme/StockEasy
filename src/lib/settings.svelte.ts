@@ -22,3 +22,5 @@ export async function saveSettings(values: Record<string, string>): Promise<void
 
 export function setting(key: string, fallback = ''): string { return settings.values[key] ?? fallback; }
 export function settingEnabled(key: string, fallback = false): boolean { return setting(key, fallback ? '1' : '0') === '1'; }
+/** Sales ignore the stock (the default): the stock screens, figures and alerts are then hidden. */
+export const stockIgnored = (): boolean => setting('stock.allowNegative', '1') === '1';

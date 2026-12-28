@@ -35,6 +35,7 @@ export interface PrintLine {
   sku: string;
   name: string;
   unit: string;
+  measure?: number;
   qty: number;
   unitPrice: number;
   discount: number;

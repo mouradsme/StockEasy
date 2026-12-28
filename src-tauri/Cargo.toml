@@ -1,6 +1,6 @@
 [package]
 name = "stockeasy"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 
 [lib]
@@ -14,6 +14,10 @@ required-features = ["desktop"]
 
 [features]
 default = ["desktop"]
+# Build without any sign-in: the app always opens as the owner (npm run build:no-login).
+no-login = []
+# Build without cash registers: sales and payments are recorded with no till session.
+no-registers = []
 desktop = ["dep:tauri", "dep:tauri-build", "dep:webview2-com", "dep:windows"]
 
 [dependencies]

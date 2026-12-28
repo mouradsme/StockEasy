@@ -25,6 +25,7 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value) -> Result
             "stock.lowThreshold" => if value.parse::<i64>().map_or(true, |number| !(0..=9_007_199_254_740_991).contains(&number)) { return Err(AppError::invalid("errors.invalidSetting")); },
             "products.defaultTax" => if value.parse::<i64>().map_or(true, |number| !(0..=10_000).contains(&number)) { return Err(AppError::invalid("errors.invalidSetting")); },
             "customers.reminderDays" => if value.parse::<i64>().map_or(true, |number| !(1..=3650).contains(&number)) { return Err(AppError::invalid("errors.invalidSetting")); },
+            "pos.measureDecimals" => if value.parse::<u8>().map_or(true, |number| number > 9) { return Err(AppError::invalid("errors.invalidSetting")); },
             "stock.allowNegative" | "registers.blindClose" | "pos.autoPrint" | "products.useBarcodes" | "registers.auto" | "printing.direct" | "setup.wizardDone" => if value != "0" && value != "1" { return Err(AppError::invalid("errors.invalidSetting")); },
             "currency.decimals" => {
                 if !["0", "1", "2", "3", "4"].contains(&value.as_str()) { return Err(AppError::invalid("errors.invalidSetting")); }

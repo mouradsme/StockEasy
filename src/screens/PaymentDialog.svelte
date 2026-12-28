@@ -14,7 +14,7 @@
   import type { CartLine } from '../lib/pos/cart';
   export interface SaleResult { id:number; number:string; change:number }
   let { open = $bindable(false), total, lines, discount, sessionId, priceLevelId, customerId, customerName = null, onpickcustomer, onnewcustomer, oncomplete }: {
-    open?:boolean; total:number; lines:CartLine[]; discount:number; sessionId:number; priceLevelId:number; customerId:number|null; customerName?:string|null;
+    open?:boolean; total:number; lines:CartLine[]; discount:number; sessionId:number|null; priceLevelId:number; customerId:number|null; customerName?:string|null;
     onpickcustomer?:()=>void; onnewcustomer?:()=>void; oncomplete:(result:SaleResult)=>void;
   } = $props();
   let payments = $state([{ method:'cash', amount:0 }]);
@@ -51,7 +51,7 @@
     if (busy || !ready) return;
     busy = true; error = '';
     try {
-      const result = await execute<SaleResult>('pos_checkout', { sessionId, priceLevelId, customerId, discount, lines:lines.map(line => ({ productId:line.productId,qty:line.qty,unitPrice:line.unitPrice,discount:line.discount,detail:line.detail ?? null })), payments:payments.filter(payment => payment.amount > 0), onAccount, dueDate:onAccount && dueDate ? dueDate : null });
+      const result = await execute<SaleResult>('pos_checkout', { sessionId, priceLevelId, customerId, discount, lines:lines.map(line => ({ productId:line.productId,qty:line.qty,unitPrice:line.unitPrice,discount:line.discount,detail:line.detail ?? null,measure:line.measure ?? 0 })), payments:payments.filter(payment => payment.amount > 0), onAccount, dueDate:onAccount && dueDate ? dueDate : null });
       open = false;
       oncomplete(result);
     } catch (cause) { error = errorMessage(cause); }

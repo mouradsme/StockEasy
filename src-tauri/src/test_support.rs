@@ -17,11 +17,12 @@ fn setup_payload() -> Value {
 }
 
 fn setup() -> State {
-    let state = State::memory().unwrap();
+    let state = State::memory().unwrap().normal_build();
     call(&state, "create_first_admin", setup_payload());
     login(&state, "admin");
     // Most tests exercise the manual till; the automatic one has its own test.
-    call(&state, "save_settings", json!({ "values": { "registers.auto": "0" } }));
+    // and follow the stock, which the shop has to ask for.
+    call(&state, "save_settings", json!({ "values": { "registers.auto": "0", "stock.allowNegative": "0" } }));
     state
 }
 
@@ -783,6 +784,156 @@ fn shop_without_sign_in_opens_into_owner_account_until_sign_in_is_required() {
     call(&state, "logout", json!({}));
     assert_eq!(call(&state, "session", json!({})), Value::Null);
     login(&state, "admin");
+}
+
+/// A database set up by the normal build, sign-in required, then opened by the no-login build.
+fn reopened_without_login() -> State { setup().without_login() }
+
+#[test]
+fn no_login_build_opens_database_that_requires_sign_in_without_changing_it() {
+    let state = reopened_without_login();
+    assert_eq!(call(&state, "setup_status", json!({})), json!({ "needsAdmin": false, "loginRequired": false, "noLogin": true }));
+    assert_eq!(call(&state, "session", json!({}))["username"], json!("admin"));
+    // The normal build reopening this database must still ask for a password.
+    assert_eq!(call(&state, "get_settings", json!({}))["auth.required"], json!("1"));
+}
+
+#[test]
+fn no_login_build_creates_a_passwordless_owner_whatever_the_request_says() {
+    let state = State::memory().unwrap().without_login();
+    assert_eq!(call(&state, "setup_status", json!({})), json!({ "needsAdmin": true, "loginRequired": false, "noLogin": true }));
+    call(&state, "create_first_admin", setup_payload());
+    assert_eq!(call(&state, "session", json!({}))["username"], json!("admin"));
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM users WHERE password_hash=''"), 1);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM settings WHERE key='auth.required' AND value='0'"), 1);
+    });
+}
+
+#[test]
+fn no_login_build_has_no_way_to_sign_in_out_or_require_it() {
+    let state = reopened_without_login();
+    for (command, payload) in [
+        ("login", json!({ "username": "admin", "password": "test-secret-123" })),
+        ("logout", json!({})),
+        ("list_login_users", json!({})),
+        ("set_login_required", json!({ "required": true, "password": "test-secret-123" })),
+        ("change_own_password", json!({ "current": "test-secret-123", "next": "another-secret" })),
+    ] {
+        fail(&state, command, payload, "errors.signInUnavailable");
+    }
+    fail(&state, "save_settings", json!({ "values": { "auth.required": "0" } }), "users.manage");
+    assert_eq!(call(&state, "session", json!({}))["username"], json!("admin"));
+}
+
+#[test]
+fn no_login_build_never_opens_into_a_limited_or_disabled_account() {
+    let state = setup();
+    let cashier = add_cashier(&state, "cashier");
+    let second = call(&state, "save_user", json!({ "username": "second", "displayName": "Second", "roleId": 1, "active": true, "password": "test-secret-123" }))["id"].as_i64().unwrap();
+    // The recorded owner is a cashier: there is no signing out of it, so an administrator is used instead.
+    state.inspect(|connection| connection.execute("UPDATE settings SET value=? WHERE key='auth.ownerId'", [cashier]).unwrap());
+    let state = state.without_login();
+    assert_eq!(call(&state, "session", json!({}))["username"], json!("admin"));
+    // A recorded owner who is an administrator is kept.
+    state.inspect(|connection| connection.execute("UPDATE settings SET value=? WHERE key='auth.ownerId'", [second]).unwrap());
+    let state = state.without_login();
+    assert_eq!(call(&state, "session", json!({}))["username"], json!("second"));
+    state.inspect(|connection| connection.execute("UPDATE users SET active=0 WHERE id=?", [second]).unwrap());
+    assert_eq!(call(&state, "session", json!({}))["username"], json!("admin"));
+}
+
+#[cfg(feature = "no-login")]
+#[test]
+fn no_login_feature_turns_the_mode_on() {
+    assert_eq!(call(&State::memory().unwrap(), "setup_status", json!({}))["noLogin"], json!(true));
+}
+
+/// A shop from the normal build (automatic till on, one product in stock), opened by the no-registers build.
+fn shop_without_registers() -> (State, i64) {
+    let state = setup();
+    call(&state, "save_settings", json!({ "values": { "registers.auto": "1" } }));
+    let id = product(&state, "NOTILL", 500, 10_000);
+    (state.without_registers(), id)
+}
+
+fn no_till_left_a_trace(state: &State) {
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM register_sessions"), 0);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM cash_movements"), 0);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM payments WHERE session_id IS NOT NULL"), 0);
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM documents WHERE session_id IS NOT NULL"), 0);
+    });
+}
+
+#[test]
+fn no_registers_build_sells_and_refunds_without_any_till() {
+    let (state, id) = shop_without_registers();
+    assert_eq!(call(&state, "setup_status", json!({})), json!({ "needsAdmin": false, "loginRequired": true, "noRegisters": true }));
+    let mut sale = checkout(0, id, 2000, 500, json!([{ "method": "cash", "amount": 1500 }]));
+    sale.as_object_mut().unwrap().remove("sessionId");
+    let sold = call(&state, "pos_checkout", sale);
+    assert_eq!(sold["change"], json!(500));
+    let ticket = sold["id"].as_i64().unwrap();
+    let line = call(&state, "get_document", json!({ "id": ticket }))["lines"][0]["id"].as_i64().unwrap();
+    call(&state, "pos_refund", json!({ "ticketId": ticket, "method": "cash", "lines": [{ "lineId": line, "qty": 2000 }] }));
+    state.inspect(|connection| {
+        assert_eq!(scalar(connection, "SELECT COUNT(*) FROM payments WHERE method='cash'"), 2);
+        assert_eq!(scalar(connection, "SELECT stock_qty FROM products"), 10_000);
+    });
+    no_till_left_a_trace(&state);
+}
+
+#[test]
+fn no_registers_build_ignores_a_till_sent_with_a_payment() {
+    let (state, id) = shop_without_registers();
+    // A till number left over from the normal build changes nothing: no session is looked up or created.
+    call(&state, "pos_checkout", checkout(7, id, 1000, 500, json!([{ "method": "cash", "amount": 500 }])));
+    let customer = call(&state, "save_customer", json!({ "name": "Amina" }))["id"].as_i64().unwrap();
+    let mut invoice = json!({ "kind": "invoice", "date": "2026-01-10", "priceLevelId": 1, "discount": 0, "customerId": customer, "lines": [{ "productId": id, "qty": 1000, "unitPrice": 500, "discount": 0 }] });
+    let invoice_id = call(&state, "save_document", invoice.take())["id"].as_i64().unwrap();
+    validate(&state, invoice_id);
+    call(&state, "add_payment", json!({ "documentId": invoice_id, "method": "cash", "amount": 500, "sessionId": 7 }));
+    no_till_left_a_trace(&state);
+}
+
+#[test]
+fn no_registers_build_pays_suppliers_without_a_drawer() {
+    let (state, id) = shop_without_registers();
+    let supplier = call(&state, "save_supplier", json!({ "name": "Grossiste", "phone": "0555" }))["id"].as_i64().unwrap();
+    let purchase = call(&state, "save_purchase", json!({ "supplierId": supplier, "date": "2026-01-10", "lines": [{ "productId": id, "qty": 1000, "unitCost": 300 }] }))["id"].as_i64().unwrap();
+    call(&state, "receive_purchase", json!({ "id": purchase, "payment": { "amount": 100, "method": "cash", "sessionId": 7 } }));
+    call(&state, "pay_supplier", json!({ "supplierId": supplier, "amount": 200, "method": "cash", "sessionId": 7 }));
+    no_till_left_a_trace(&state);
+}
+
+#[test]
+fn no_registers_build_refuses_every_till_command() {
+    let (state, _) = shop_without_registers();
+    for command in ["list_registers", "save_register", "delete_register", "register_open", "register_current", "register_ensure", "cash_move", "register_close", "register_sessions", "register_report"] {
+        fail(&state, command, json!({ "id": 1, "sessionId": 1, "registerId": 1 }), "errors.registersUnavailable");
+    }
+}
+
+#[test]
+fn no_registers_and_no_login_combine() {
+    let state = setup().without_login().without_registers();
+    assert_eq!(call(&state, "setup_status", json!({})), json!({ "needsAdmin": false, "loginRequired": false, "noLogin": true, "noRegisters": true }));
+}
+
+#[test]
+fn normal_build_still_needs_a_till_to_sell() {
+    let state = setup();
+    let id = product(&state, "TILL", 500, 10_000);
+    let mut sale = checkout(0, id, 1000, 500, json!([{ "method": "cash", "amount": 500 }]));
+    sale.as_object_mut().unwrap().remove("sessionId");
+    fail(&state, "pos_checkout", sale, "errors.invalid");
+}
+
+#[cfg(feature = "no-registers")]
+#[test]
+fn no_registers_feature_turns_the_mode_on() {
+    assert_eq!(call(&State::memory().unwrap(), "setup_status", json!({}))["noRegisters"], json!(true));
 }
 
 #[test]

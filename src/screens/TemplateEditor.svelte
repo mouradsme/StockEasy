@@ -1,8 +1,11 @@
 <script module lang="ts">
+  import { can, session } from '../lib/session.svelte';
   import type { DocumentKind } from '../lib/print';
   export type TemplateKind = DocumentKind | 'zreport';
   export interface TemplateRow { id: number; name: string; kind: TemplateKind; language: string; isDefault: boolean; body: unknown }
-  export const templateKinds: TemplateKind[] = ['ticket', 'delivery', 'invoice', 'credit', 'receipt', 'zreport'];
+  const allKinds: TemplateKind[] = ['ticket', 'delivery', 'invoice', 'credit', 'receipt', 'zreport'];
+  /** The end-of-day report belongs to the cash registers, so the no-registers build leaves it out. */
+  export const templateKinds = (): TemplateKind[] => allKinds.filter(kind => kind !== 'zreport' || !session.noRegisters);
 </script>
 
 <script lang="ts">
@@ -11,7 +14,6 @@
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t, translate, locale, languages } from '../lib/i18n.svelte';
-  import { can } from '../lib/session.svelte';
   import { navigate, router } from '../lib/router.svelte';
   import { defaultTemplate, serializeTemplate, parseTemplate, sampleData, render, presetTemplate, type TemplatePreset } from '../lib/print';
   import { printPage } from '../lib/printPreview.svelte';
@@ -101,7 +103,7 @@
     {#if loading}<p role="status" class="muted">{t('common.loading')}</p>{:else if !ready}<button type="button" onclick={() => void load()}>{t('common.retry')}</button>{:else}
       <fieldset class="meta" disabled={pending || printing || !can('templates.edit')}>
         <label class="field name">{t('templates.name')}<input bind:value={name} required maxlength={200} /></label>
-        <label class="field">{t('templates.kind')}<select bind:value={kind}>{#each templateKinds as item}<option value={item}>{t(item === 'zreport' ? 'registers.report' : `documents.${item}`)}</option>{/each}</select></label>
+        <label class="field">{t('templates.kind')}<select bind:value={kind}>{#each templateKinds() as item}<option value={item}>{t(item === 'zreport' ? 'registers.report' : `documents.${item}`)}</option>{/each}</select></label>
         <label class="field">{t('templates.language')}<select bind:value={language}>{#each languages as item}<option value={item.code}>{item.name}</option>{/each}</select></label>
         <label class="checkbox default-toggle"><input type="checkbox" bind:checked={isDefault} />{t('templates.isDefault')}</label>
         <span class="badge sample">{t('templates.sample')}</span>

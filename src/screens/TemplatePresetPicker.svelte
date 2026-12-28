@@ -13,7 +13,7 @@
 
   let filter = $state<TemplateKind | null>(null);
   $effect(() => { if (open) filter = initialKind; });
-  const visible = $derived(templatePresets.filter(preset => filter === null || preset.kind === filter));
+  const visible = $derived(templatePresets.filter(preset => templateKinds().includes(preset.kind) && (filter === null || preset.kind === filter)));
   const mm = 96 / 25.4;
   const thumbWidth = 196;
 
@@ -35,7 +35,7 @@
   <p class="muted intro">{t('templates.chooseStartHint')}</p>
   <div class="filters" role="group" aria-label={t('templates.kind')}>
     <button type="button" aria-pressed={filter === null} onclick={() => filter = null}>{t('common.all')}</button>
-    {#each templateKinds as kind}<button type="button" aria-pressed={filter === kind} onclick={() => filter = kind}>{kindLabel(kind)}</button>{/each}
+    {#each templateKinds() as kind}<button type="button" aria-pressed={filter === kind} onclick={() => filter = kind}>{kindLabel(kind)}</button>{/each}
   </div>
   <ul class="gallery">
     <li>

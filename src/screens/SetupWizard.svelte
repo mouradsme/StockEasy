@@ -5,7 +5,7 @@
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
-  import { can } from '../lib/session.svelte';
+  import { can, session } from '../lib/session.svelte';
   import { saveSettings } from '../lib/settings.svelte';
   import { refreshRegister } from '../lib/register.svelte';
   import { navigate } from '../lib/router.svelte';
@@ -40,6 +40,7 @@
   // Progress counts only the question steps, not the welcome and final screens.
   const questions = steps.length - 2;
   const flag = (key: string) => () => values[key] === '1';
+  const salesOnly = (id: string) => id === 'selling' && session.noRegisters ? 'NoRegisters' : '';
   const setFlag = (key: string) => (next: boolean) => { values[key] = next ? '1' : '0'; };
 
   async function findPrinters() { try { printers = await listPrinters(); } catch { printers = []; } }
@@ -90,7 +91,7 @@
   <ol class="wizard-steps" aria-label={t('wizard.progress')}>
     {#each steps.slice(1, -1) as item, position (item.id)}
       <li class:done={position + 1 < index} class:current={position + 1 === index} aria-current={position + 1 === index ? 'step' : undefined}>
-        <span class="dot">{#if position + 1 < index}<Check size={14} />{:else}{position + 1}{/if}</span><span class="dot-label">{t(`wizard.step_${item.id}`)}</span>
+        <span class="dot">{#if position + 1 < index}<Check size={14} />{:else}{position + 1}{/if}</span><span class="dot-label">{t(`wizard.step_${item.id}${salesOnly(item.id)}`)}</span>
       </li>
     {/each}
   </ol>
@@ -98,7 +99,7 @@
   <form class="wizard-body" onsubmit={(event) => { event.preventDefault(); void go(index + 1); }}>
     <div class="wizard-title">
       <span class="wizard-icon" aria-hidden="true"><step.icon size={30} /></span>
-      <div><h2 id={`${uid}-title`} tabindex="-1" bind:this={heading}>{t(`wizard.title_${step.id}`)}</h2><p>{t(`wizard.intro_${step.id}`)}</p></div>
+      <div><h2 id={`${uid}-title`} tabindex="-1" bind:this={heading}>{t(`wizard.title_${step.id}${salesOnly(step.id)}`)}</h2><p>{t(`wizard.intro_${step.id}`)}</p></div>
     </div>
     {#if error}<p class="alert error" role="alert">{error}</p>{/if}
     {#if !ready && index > 0}<p role="status">{t('common.loading')}</p>
@@ -123,7 +124,7 @@
       </div>
     {:else if step.id === 'selling'}
       <div class="stack">
-        <ToggleRow label={t('settings.autoRegister')} help={t('settings.autoRegisterHelp')} bind:checked={flag('registers.auto'), setFlag('registers.auto')} />
+        {#if !session.noRegisters}<ToggleRow label={t('settings.autoRegister')} help={t('settings.autoRegisterHelp')} bind:checked={flag('registers.auto'), setFlag('registers.auto')} />{/if}
         <ToggleRow label={t('settings.autoPrintTicket')} help={t('settings.autoPrintTicketHelp')} bind:checked={flag('pos.autoPrint'), setFlag('pos.autoPrint')} />
         <ToggleRow label={t('settings.useBarcodes')} help={t('settings.useBarcodesHelp')} bind:checked={flag('products.useBarcodes'), setFlag('products.useBarcodes')} />
       </div>
@@ -149,7 +150,7 @@
     {:else}
       <ul class="wizard-list done">
         <li><Check size={20} />{values['company.name']?.trim() ? t('wizard.doneShop', { name: values['company.name'].trim() }) : t('wizard.doneNoShop')}</li>
-        <li><Check size={20} />{t(values['registers.auto'] === '1' ? 'wizard.doneAutoTill' : 'wizard.doneManualTill')}</li>
+        {#if !session.noRegisters}<li><Check size={20} />{t(values['registers.auto'] === '1' ? 'wizard.doneAutoTill' : 'wizard.doneManualTill')}</li>{/if}
         <li><Check size={20} />{t(values['printing.direct'] === '1' ? 'wizard.doneDirect' : 'wizard.donePreview')}</li>
         <li><Check size={20} />{t('wizard.doneTemplates')}</li>
       </ul>

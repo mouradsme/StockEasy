@@ -1,6 +1,6 @@
 {
   "name": "stockeasy",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,17 @@
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --lib --config profile.dev.debug=0 --config profile.dev.incremental=false",
     "test:ui:build": "cargo build --manifest-path src-tauri/Cargo.toml --no-default-features --example ui_harness --config profile.dev.debug=0 --config profile.dev.incremental=false",
     "test:ui": "python scripts/test-ui.py",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "dev:no-login": "tauri dev --features no-login",
+    "build:no-login": "node scripts/build-variant.mjs no-login",
+    "test:rust:no-login": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features no-login --lib --config profile.dev.debug=0 --config profile.dev.incremental=false no_login_",
+    "test:ui:build:no-login": "cargo build --manifest-path src-tauri/Cargo.toml --no-default-features --features no-login --example ui_harness --config profile.dev.debug=0 --config profile.dev.incremental=false",
+    "test:ui:no-login": "python scripts/test-ui.py --no-login",
+    "dev:no-registers": "tauri dev --features no-login,no-registers",
+    "build:no-registers": "node scripts/build-variant.mjs no-registers",
+    "test:rust:no-registers": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features no-registers --lib --config profile.dev.debug=0 --config profile.dev.incremental=false no_registers_",
+    "test:ui:build:no-registers": "cargo build --manifest-path src-tauri/Cargo.toml --no-default-features --features no-login,no-registers --example ui_harness --config profile.dev.debug=0 --config profile.dev.incremental=false",
+    "test:ui:no-registers": "python scripts/test-ui.py --no-registers"
   },
   "dependencies": {
     "@fontsource-variable/alexandria": "^5.3.1",

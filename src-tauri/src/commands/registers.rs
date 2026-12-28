@@ -52,6 +52,18 @@ pub fn resolve(connection: &Connection, session_id: i64, user: &Session) -> Resu
     Ok(session_id)
 }
 
+/// The till a payment goes to, if any. There is none in the no-registers build, whatever the screen sent.
+pub fn drawer(connection: &Connection, session_id: Option<i64>, user: &Session) -> Result<Option<i64>> {
+    if user.no_registers { return Ok(None); }
+    session_id.map(|id| resolve(connection, id, user)).transpose()
+}
+
+/// As `drawer`, for counter sales and refunds, which cannot happen without a till where there are tills.
+pub fn counter(connection: &Connection, session_id: Option<i64>, user: &Session) -> Result<Option<i64>> {
+    if session_id.is_none() && !user.no_registers { return Err(AppError::invalid("errors.invalid")); }
+    drawer(connection, session_id, user)
+}
+
 pub fn expected(connection: &Connection, session_id: i64) -> Result<i64> {
     let opening: i64 = connection.query_row("SELECT opening_float FROM register_sessions WHERE id=?", [session_id], |row| row.get(0))?;
     let mut statement = connection.prepare("SELECT amount FROM payments WHERE session_id=?1 AND method='cash' UNION ALL SELECT CASE kind WHEN 'in' THEN amount ELSE -amount END FROM cash_movements WHERE session_id=?1")?;

@@ -19,6 +19,7 @@ export function clearRegister(): void { revision++; register.current = null; reg
 export async function refreshRegister(): Promise<void> {
   const request = ++revision;
   register.current = null;
+  if (session.noRegisters) { register.loading = false; return; }
   register.loading = true;
   try {
     if (autoRegister()) {

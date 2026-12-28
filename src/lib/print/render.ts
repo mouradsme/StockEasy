@@ -62,6 +62,8 @@ export function render(template: Template, data: PrintData, language = 'fr', opt
   const columnLabels: Record<LineColumn, string> = { sku: 'sku', name: 'label', qty: 'qty', unit: 'unit', unitPrice: 'unitPrice', discount: 'discount', taxRate: 'taxRate', totalHt: 'ht', totalTax: 'tax', totalTtc: 'ttc' };
   function lineValue(line: PrintData['document']['lines'][number], column: LineColumn): string {
     if (column === 'qty') return fixed(safeInteger(line.qty), 3);
+    // A measured line counts pieces; its unit is printed with the measure after the name.
+    if (column === 'unit' && line.measure) return '';
     if (column === 'name') return line.detail ? `${scalar(line.name)} ${scalar(line.detail)}` : scalar(line.name);
     if (column === 'discount' || column === 'taxRate') return `${fixed(safeInteger(line[column]), 2)}%`;
     if (['unitPrice', 'totalHt', 'totalTax', 'totalTtc'].includes(column)) return money(line[column]);

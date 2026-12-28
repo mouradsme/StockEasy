@@ -13,7 +13,11 @@ export interface Session {
   language: string;
 }
 
-export const session = $state<{ user: Session | null; loading: boolean }>({ user: null, loading: false });
+/**
+ * noLogin / noRegisters: the builds without sign-in or without cash registers
+ * (cargo features `no-login` and `no-registers`), as reported by `setup_status`.
+ */
+export const session = $state<{ user: Session | null; loading: boolean; noLogin: boolean; noRegisters: boolean }>({ user: null, loading: false, noLogin: false, noRegisters: false });
 let revision = 0;
 
 export function can(permission: string): boolean {

@@ -5,7 +5,7 @@
   import { errorMessage } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
   import { can } from '../lib/session.svelte';
-  import { DIMENSIONS, listAttributes, type Attribute } from '../lib/catalog/catalog';
+  import { SIZE_UNITS, convertSize, DIMENSIONS, listAttributes, type Attribute } from '../lib/catalog/catalog';
 
   /** Attributes describe products (thickness, length, faces…) and are the axes variants are generated from, except those typed at the counter. */
   let rows = $state<Attribute[]>([]);
@@ -35,6 +35,11 @@
     id = row?.id ?? null; name = row?.name ?? ''; unit = row?.unit ?? ''; position = row?.position ?? rows.length;
     values = row?.values.join(', ') ?? ''; atSale = row?.atSale ?? false; dimension = row?.dimension ?? ''; editing = true; notice = '';
   }
+  /** The stored sizes stay the same length when their unit changes, so the numbers are rewritten. */
+  function changeUnit(next: string) {
+    values = parseValues(values).map(value => convertSize(value, unit || 'm', next)).join(', ');
+    unit = next;
+  }
   /** Values typed separated by commas, semicolons or new lines; a decimal comma between digits is kept. */
   function parseValues(text: string): string[] {
     const items = text.split(/[;\n]|,(?!\d)|(?<!\d),/).map(item => item.trim()).filter(Boolean);
@@ -43,7 +48,7 @@
   async function save(event: SubmitEvent) {
     event.preventDefault(); if (pending || !can('products.edit')) return;
     pending = true; error = '';
-    try { await execute('save_attribute', { id, name, unit, position, values: parseValues(values), atSale, dimension }); editing = false; notice = 'common.saved'; await load(); }
+    try { await execute('save_attribute', { id, name, unit: dimension ? unit || 'm' : unit, position, values: parseValues(values), atSale, dimension }); editing = false; notice = 'common.saved'; await load(); }
     catch (cause) { error = errorMessage(cause); } finally { pending = false; }
   }
   async function remove(row: Attribute) {
@@ -61,7 +66,8 @@
   {#if editing && can('products.edit')}<form onsubmit={save}><fieldset disabled={pending}>
     <div class="form-grid">
       <label class="field">{t('common.name')}<input bind:value={name} maxlength={100} required placeholder="Epaisseur" /></label>
-      <label class="field">{t('products.attributeUnit')}<input bind:value={unit} maxlength={16} placeholder="mm" /></label>
+      {#if dimension}<label class="field">{t('products.attributeUnit')}<select value={unit || 'm'} onchange={(event) => changeUnit(event.currentTarget.value)}>{#each !unit || SIZE_UNITS.includes(unit) ? SIZE_UNITS : [unit, ...SIZE_UNITS] as option}<option value={option}>{option}</option>{/each}</select><span class="field-help">{t('products.unitChangeHelp')}</span></label>
+      {:else}<label class="field">{t('products.attributeUnit')}<input bind:value={unit} maxlength={16} placeholder="mm" /></label>{/if}
     </div>
     <label class="field">{t('products.attributeValues')}<textarea bind:value={values} rows="2" placeholder="2.5, 5, 12, 14, 17"></textarea><span class="field-help">{t('products.attributeValuesHelp')}</span></label>
     <label class="field">{t('products.attributeDimension')}<select bind:value={dimension}><option value="">{t('common.none')}</option>{#each DIMENSIONS as size}<option value={size}>{t(`products.${size}`)}</option>{/each}</select><span class="field-help">{t('products.attributeDimensionHelp')}</span></label>

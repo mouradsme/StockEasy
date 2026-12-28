@@ -22,18 +22,18 @@ pub fn get(connection: &Connection, id: i64) -> Result<Document> {
     let mut document = connection.query_row("SELECT id,kind,status,number,date,customer_id,price_level_id,discount,total_ht,total_tax,total_ttc,note FROM documents WHERE id=?", [id], |row| Ok(Document {
         id: row.get(0)?, kind: row.get(1)?, status: row.get(2)?, number: row.get(3)?, date: row.get(4)?, customer_id: row.get(5)?, price_level_id: row.get(6)?, discount: row.get(7)?, total_ht: row.get(8)?, total_tax: row.get(9)?, total_ttc: row.get(10)?, paid: 0, lines: vec![], note: row.get(11)?,
     }))?;
-    let mut statement = connection.prepare("SELECT id,product_id,sku,name,unit,qty,unit_price,tax_rate,discount,total_ht,total_tax,total_ttc,detail FROM document_lines WHERE document_id=? ORDER BY id")?;
+    let mut statement = connection.prepare("SELECT id,product_id,sku,name,unit,qty,unit_price,tax_rate,discount,total_ht,total_tax,total_ttc,detail,measure FROM document_lines WHERE document_id=? ORDER BY id")?;
     document.lines = statement.query_map([id], read_line)?.collect::<rusqlite::Result<_>>()?;
     document.paid = paid(connection, id)?;
     Ok(document)
 }
 
 fn read_line(row: &rusqlite::Row<'_>) -> rusqlite::Result<DocumentLine> {
-    Ok(DocumentLine { id: row.get(0)?, product_id: row.get(1)?, sku: row.get(2)?, name: row.get(3)?, unit: row.get(4)?, qty: row.get(5)?, unit_price: row.get(6)?, tax_rate: row.get(7)?, discount: row.get(8)?, total_ht: row.get(9)?, total_tax: row.get(10)?, total_ttc: row.get(11)?, detail: row.get(12)? })
+    Ok(DocumentLine { id: row.get(0)?, product_id: row.get(1)?, sku: row.get(2)?, name: row.get(3)?, unit: row.get(4)?, qty: row.get(5)?, unit_price: row.get(6)?, tax_rate: row.get(7)?, discount: row.get(8)?, total_ht: row.get(9)?, total_tax: row.get(10)?, total_ttc: row.get(11)?, detail: row.get(12)?, measure: row.get(13)? })
 }
 
 fn insert_line(connection: &Connection, document_id: i64, line: &DocumentLine, source_line: Option<i64>, origin_line: Option<i64>) -> Result<()> {
-    connection.execute("INSERT INTO document_lines(document_id,product_id,sku,name,unit,qty,unit_price,tax_rate,discount,total_ht,total_tax,total_ttc,source_line_id,origin_line_id,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", params![document_id, line.product_id, line.sku, line.name, line.unit, line.qty, line.unit_price, line.tax_rate, line.discount, line.total_ht, line.total_tax, line.total_ttc, source_line, origin_line, line.detail])?;
+    connection.execute("INSERT INTO document_lines(document_id,product_id,sku,name,unit,qty,unit_price,tax_rate,discount,total_ht,total_tax,total_ttc,source_line_id,origin_line_id,detail,measure) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", params![document_id, line.product_id, line.sku, line.name, line.unit, line.qty, line.unit_price, line.tax_rate, line.discount, line.total_ht, line.total_tax, line.total_ttc, source_line, origin_line, line.detail, line.measure])?;
     Ok(())
 }
 
@@ -79,10 +79,10 @@ pub fn save(connection: &Connection, input: DocumentInput, user: &Session, allow
         let tax = product.tax_rate;
         let detail = input_line.detail.as_deref().unwrap_or("").trim().to_string();
         if detail.len() > 300 || detail.contains('\0') { return Err(AppError::invalid("errors.invalid")); }
-        let total = money::line_totals(input_line.unit_price, input_line.qty, tax, input_line.discount)?;
+        let total = money::measured_totals(input_line.unit_price, input_line.qty, input_line.measure, tax, input_line.discount)?;
         taxes.push(tax);
         totals.push(total);
-        lines.push(DocumentLine { id: 0, product_id: product.id, sku: product.sku, name: product.name, unit: product.unit, qty: input_line.qty, unit_price: input_line.unit_price, tax_rate: tax, discount: input_line.discount, total_ht: 0, total_tax: 0, total_ttc: 0, detail });
+        lines.push(DocumentLine { id: 0, product_id: product.id, sku: product.sku, name: product.name, unit: product.unit, qty: input_line.qty, unit_price: input_line.unit_price, tax_rate: tax, discount: input_line.discount, total_ht: 0, total_tax: 0, total_ttc: 0, measure: input_line.measure, detail });
     }
     let total = money::allocate_discount(&mut totals, &taxes, input.discount)?;
     let id = if let Some(id) = input.id {
@@ -105,7 +105,7 @@ fn save_linked(connection: &Connection, input: DocumentInput, old: Document) -> 
         return Err(AppError::conflict("errors.linkedDocumentImmutable"));
     }
     if old.kind == "invoice" {
-        let equal = old.lines.len() == input.lines.len() && old.lines.iter().zip(&input.lines).all(|(old, new)| old.product_id == new.product_id && old.qty == new.qty && old.unit_price == new.unit_price && old.discount == new.discount && new.tax_rate.unwrap_or(old.tax_rate) == old.tax_rate);
+        let equal = old.lines.len() == input.lines.len() && old.lines.iter().zip(&input.lines).all(|(old, new)| old.product_id == new.product_id && old.qty == new.qty && old.measure == new.measure && old.unit_price == new.unit_price && old.discount == new.discount && new.tax_rate.unwrap_or(old.tax_rate) == old.tax_rate);
         if !equal { return Err(AppError::conflict("errors.linkedDocumentImmutable")); }
     } else if old.kind == "credit" {
         let mut roots = Vec::new();
@@ -134,9 +134,10 @@ pub fn returned_qty(connection: &Connection, root_line: i64) -> Result<i64> {
 
 pub fn credit_line(connection: &Connection, root_line: i64, qty: i64) -> Result<DocumentLine> {
     money::positive(qty)?;
-    let mut original = connection.query_row("SELECT id,product_id,sku,name,unit,qty,unit_price,tax_rate,discount,total_ht,total_tax,total_ttc,detail FROM document_lines WHERE id=?", [root_line], read_line)?;
+    let mut original = connection.query_row("SELECT id,product_id,sku,name,unit,qty,unit_price,tax_rate,discount,total_ht,total_tax,total_ttc,detail,measure FROM document_lines WHERE id=?", [root_line], read_line)?;
     let (kind, status): (String, String) = connection.query_row("SELECT d.kind,d.status FROM documents d JOIN document_lines l ON l.document_id=d.id WHERE l.id=?", [root_line], |row| Ok((row.get(0)?, row.get(1)?)))?;
     if !["ticket", "invoice", "delivery"].contains(&kind.as_str()) || status != "validated" { return Err(AppError::conflict("errors.invalidCreditSource")); }
+    if original.measure > 0 && qty % 1000 != 0 { return Err(AppError::invalid("errors.invalidQuantity")); }
     let returned = returned_qty(connection, root_line)?;
     let cumulative = money::add(returned, qty)?;
     if cumulative > original.qty { return Err(AppError::conflict("errors.refundLimit")); }
@@ -204,7 +205,7 @@ pub fn validate(connection: &Connection, id: i64, user: &Session) -> Result<Stri
             let active: bool = connection.query_row("SELECT active FROM products WHERE id=?", [line.product_id], |row| row.get(0))?;
             if !active { return Err(AppError::conflict("errors.inactiveProduct")); }
         }
-        if sign != 0 { super::stock::movement(connection, line.product_id, sign * line.qty, movement, Some(id), "", user.user_id)?; }
+        if sign != 0 { super::stock::movement(connection, line.product_id, sign * money::billed(line.qty, line.measure)?, movement, Some(id), "", user.user_id)?; }
         if document.kind == "receipt" { connection.execute("UPDATE products SET cost=? WHERE id=?", params![line.unit_price, line.product_id])?; }
     }
     let number = numbering::next(connection, &document.kind, &document.date)?;
@@ -256,7 +257,7 @@ pub fn record_payment(connection: &Connection, document_id: i64, method: &str, a
     money::positive(amount)?;
     let document = get(connection, document_id)?;
     if document.status != "validated" || document.kind == "receipt" { return Err(AppError::conflict("errors.invalidPaymentDocument")); }
-    let session_id = match session_id { Some(id) => Some(super::registers::resolve(connection, id, user)?), None => None };
+    let session_id = super::registers::drawer(connection, session_id, user)?;
     let owner_id = owner(connection, document_id)?;
     let signed = if document.kind == "credit" {
         if owner_id == document_id || money::add(document.paid, amount)? > document.total_ttc || paid(connection, owner_id)? < amount { return Err(AppError::conflict("errors.refundLimit")); }

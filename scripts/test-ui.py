@@ -50,10 +50,97 @@ class Backend:
             self.process.wait(timeout=5)
 
 
-def run(url, executable):
+def check_wizard_without_registers(page):
+    wizard = page.locator("dialog.wizard")
+    wizard.get_by_role("button", name=text("wizard", "start"), exact=True).click()
+    wizard.get_by_role("button", name=text("common", "next"), exact=True).click()
+    expect(wizard.get_by_role("heading", name=text("wizard", "title_money"), exact=True)).to_be_visible()
+    wizard.get_by_role("button", name=text("common", "next"), exact=True).click()
+    expect(wizard.get_by_role("heading", name=text("wizard", "title_sellingNoRegisters"), exact=True)).to_be_visible()
+    expect(wizard.get_by_role("switch", name=text("settings", "autoRegister"))).to_have_count(0)
+
+
+def run_without_registers(page, backend):
+    """Sells and refunds with no till anywhere."""
+    def no_till():
+        expect(page.get_by_role("button", name=text("nav", "registers"), exact=True)).to_have_count(0)
+        expect(page.locator(".register-pill")).to_have_count(0)
+
+    no_till()
+    level = backend.execute("list_price_levels")[0]["id"]
+    backend.execute("save_product", {"sku": "UI-1", "name": "Test coffee", "unit": "U", "taxRate": 1900, "cost": 50, "minStock": 0,
+        "active": True, "categoryId": None, "barcodes": [], "prices": [{"priceLevelId": level, "price": 11900}], "initialStock": 10000})
+    page.get_by_role("button", name=text("nav", "pos"), exact=True).click()
+    page.locator(".product-tile", has_text="Test coffee").click()
+    expect(page.get_by_role("button", name=text("pos", "openRegister"))).to_have_count(0)
+    page.get_by_role("button", name=text("pos", "pay"), exact=True).click()
+    payment = page.get_by_role("dialog", name=text("pos", "payment"), exact=True)
+    payment.get_by_label(text("pos", "received"), exact=True).fill("119.00")
+    payment.get_by_role("button", name=text("pos", "complete"), exact=True).click()
+    expect(page.locator(".sale-complete")).to_be_visible()
+    page.screenshot(path=str(OUTPUT / "no-registers-sale.png"))
+    page.get_by_role("button", name=text("pos", "recentTickets"), exact=True).click()
+    recent = page.get_by_role("dialog", name=text("pos", "recentTickets"), exact=True)
+    recent.get_by_role("button", name=text("pos", "refund"), exact=True).click()
+    refund = page.get_by_role("dialog", name=text("pos", "refund"), exact=True)
+    refund.get_by_role("button", name=text("pos", "refundConfirm"), exact=True).click()
+    expect(refund.locator(".alert.success")).to_be_visible()
+    assert backend.execute("search_products", {"query": "Test coffee", "limit": 1, "offset": 0})["rows"][0]["stockQty"] == 10000
+    page.reload()
+    page.get_by_role("button", name=text("nav", "settings"), exact=True).click()
+    page.get_by_role("tab", name=text("settings", "tab_salesNoRegisters"), exact=True).click()
+    expect(page.get_by_role("switch", name=text("settings", "autoRegister"))).to_have_count(0)
+    page.get_by_role("button", name=text("nav", "templates"), exact=True).click()
+    expect(page.get_by_role("heading", name=text("templates", "title"), exact=True)).to_be_visible()
+    expect(page.get_by_text(text("registers", "report"), exact=True)).to_have_count(0)
+    assert "zreport" not in {row["kind"] for row in backend.execute("list_templates", {"kind": None})}
+    no_till()
+    print("PASS no-registers: sale, refund, settings and templates without a till")
+
+
+def run_without_login(page, backend, no_registers=False):
+    """The no-login build: straight into the owner account, and no trace of a sign-in."""
+    def no_sign_in():
+        expect(page.locator("input[type=password]")).to_have_count(0)
+        expect(page.get_by_role("button", name=text("login", "submit"), exact=True)).to_have_count(0)
+        expect(page.get_by_role("button", name=text("common", "logout"), exact=True)).to_have_count(0)
+
+    expect(page.get_by_role("heading", name=text("setup", "ownerTitle"))).to_be_visible()
+    expect(page.get_by_role("button", name=text("setup", "accountsMode"))).to_have_count(0)
+    expect(page.get_by_role("button", name=text("common", "back"), exact=True)).to_have_count(0)
+    no_sign_in()
+    page.screenshot(path=str(OUTPUT / "no-login-setup.png"), full_page=True)
+    page.get_by_label(text("setup", "ownerName"), exact=True).fill("Test owner")
+    page.get_by_role("button", name=text("setup", "submit"), exact=True).click()
+    expect(page.locator("dialog.wizard")).to_be_visible()
+    if no_registers:
+        check_wizard_without_registers(page)
+    backend.execute("save_settings", {"values": {"setup.wizardDone": "1"}})
+    page.reload()  # a later start of the app
+    expect(page.get_by_role("heading", name=text("dashboard", "title"), exact=True)).to_be_visible()
+    no_sign_in()
+    expect(page.get_by_role("button", name=text("nav", "users"), exact=True)).to_have_count(0)
+    page.screenshot(path=str(OUTPUT / "no-login-shell.png"))
+    page.evaluate("location.hash = '/users'")
+    page.wait_for_timeout(300)
+    expect(page.get_by_text(text("users", "requireSignIn"), exact=True)).to_have_count(0)
+    page.get_by_role("button", name=text("nav", "preferences"), exact=True).click()
+    expect(page.get_by_role("tab", name=text("settings", "pref_language"))).to_be_visible()
+    expect(page.get_by_role("tab", name=text("settings", "pref_account"))).to_have_count(0)
+    no_sign_in()
+    assert backend.execute("session")["displayName"] == "Test owner"
+    print("PASS no-login: setup, restart and no sign-in anywhere")
+
+
+def run(url, executable, no_login=False, no_registers=False):
     OUTPUT.mkdir(exist_ok=True)
     backend = Backend(executable)
     try:
+        no_login = no_login or no_registers  # the published no-registers version has no sign-in either
+        status = backend.execute("setup_status")
+        script = "test:ui:build" + (":no-registers" if no_registers else ":no-login" if no_login else "")
+        assert (status.get("noLogin", False), status.get("noRegisters", False)) == (no_login, no_registers), \
+            f"The test harness is another build: run npm run {script}"
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(channel=os.environ.get("STOCKEASY_BROWSER", "chrome"), headless=True)
             page = browser.new_page(viewport={"width": 1440, "height": 1000})
@@ -88,6 +175,12 @@ def run(url, executable):
             """)
             try:
                 page.goto(url)
+                if no_login:
+                    run_without_login(page, backend, no_registers)
+                    if no_registers:
+                        run_without_registers(page, backend)
+                    assert not errors, errors
+                    return
                 expect(page.get_by_role("heading", name=text("setup", "howTitle"))).to_be_visible()  # first: with or without sign-in
                 page.get_by_role("button", name=text("setup", "accountsMode")).click()
                 expect(page.get_by_role("heading", name=text("setup", "administrator"))).to_be_visible()
@@ -333,5 +426,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", default="http://127.0.0.1:1420")
     parser.add_argument("--backend", type=Path, default=ROOT / "src-tauri" / "target" / "debug" / "examples" / "ui_harness.exe")
+    parser.add_argument("--no-login", action="store_true", help="test the build without sign-in")
+    parser.add_argument("--no-registers", action="store_true", help="test the build without sign-in or cash registers")
     arguments = parser.parse_args()
-    run(arguments.url, arguments.backend)
+    run(arguments.url, arguments.backend, arguments.no_login, arguments.no_registers)

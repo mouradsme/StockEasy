@@ -6,7 +6,7 @@
   import { execute } from '../lib/api';
   import { formatError } from '../lib/errors';
   import { t, locale } from '../lib/i18n.svelte';
-  import { can } from '../lib/session.svelte';
+  import { can, session } from '../lib/session.svelte';
   import { fixed as formatFixed } from '../lib/money';
   import { setting } from '../lib/settings.svelte';
   import { defaultTemplate, render, type PrintData, type PrintDocument, type PrintLine, type Template } from '../lib/print';
@@ -14,9 +14,9 @@
   import { toast } from '../lib/ui/toast.svelte.ts';
 
   let { open = $bindable(false), sessionId, ticketId, onrefunded }: {
-    open?: boolean; sessionId: number; ticketId: number; onrefunded?: () => void;
+    open?: boolean; sessionId: number | null; ticketId: number; onrefunded?: () => void;
   } = $props();
-  type Ticket = PrintDocument & { id: number; lines: (PrintLine & { id: number })[] };
+  type Ticket = PrintDocument & { id: number; lines: (PrintLine & { id: number; measure?: number })[] };
   function fixed(value: number, decimals = Number(setting('currency.decimals', '2'))) { return decimals === 3 ? quantity(value) : group(formatFixed(value, decimals)); }
   interface Selection { lineId: number; selected: boolean; qty: number }
   let element: HTMLDialogElement;
@@ -84,7 +84,7 @@
 
   async function refund() {
     if (busy || result || !ticket || !can('pos.refund') || !selected.length) return;
-    if (!Number.isSafeInteger(sessionId) || sessionId <= 0) { error = t('errors.registerRequired'); return; }
+    if (!session.noRegisters && (sessionId === null || !Number.isSafeInteger(sessionId) || sessionId <= 0)) { error = t('errors.registerRequired'); return; }
     if (selected.some(selection => !Number.isSafeInteger(selection.qty) || selection.qty <= 0 || selection.qty > (ticket?.lines.find(line => line.id === selection.lineId)?.qty ?? 0))) {
       error = t('errors.invalidQuantity'); return;
     }
@@ -121,7 +121,7 @@
           <thead><tr><th>{t('common.select')}</th><th>{t('documents.label')}</th><th class="numeric">{t('documents.qty')}</th><th>{t('pos.refundQuantity')}</th></tr></thead>
           <tbody>{#each selections as selection, index (selection.lineId)}
             {@const line = ticket.lines[index]}
-            <tr><td><input type="checkbox" bind:checked={selection.selected} disabled={busy} aria-label={`${t('common.select')} ${line.name}`} /></td><td>{line.name}<br /><small>{line.sku}</small></td><td class="numeric">{quantity(line.qty)} {line.unit}</td><td><QtyInput bind:value={selection.qty} min={1} max={line.qty} disabled={busy || !selection.selected} aria-label={`${t('pos.refundQuantity')} ${line.name}`} /></td></tr>
+            <tr><td><input type="checkbox" bind:checked={selection.selected} disabled={busy} aria-label={`${t('common.select')} ${line.name}`} /></td><td>{line.name}{#if line.detail} <small>{line.detail}</small>{/if}<br /><small>{line.sku}</small></td><td class="numeric">{quantity(line.qty)} {line.measure ? '' : line.unit}</td><td><QtyInput bind:value={selection.qty} min={line.measure ? 1000 : 1} max={line.qty} disabled={busy || !selection.selected} aria-label={`${t('pos.refundQuantity')} ${line.name}`} /></td></tr>
           {/each}</tbody>
         </table></div>
         <p>{t('common.selected', { count: selected.length })}</p>

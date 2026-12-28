@@ -10,7 +10,7 @@ pub fn dispatch(connection: &Connection, command: &str, payload: &Value, session
         "list_categories" | "save_category" | "delete_category" | "list_price_levels" | "save_price_level" | "delete_price_level"
         | "search_products" | "lookup_barcode" | "get_product" | "save_product" | "delete_product"
         | "list_brands" | "save_brand" | "delete_brand" | "list_attributes" | "save_attribute" | "delete_attribute"
-        | "generate_variants" | "apply_parent_prices" | "import_catalog" => commands::catalog::handle(connection, command, payload, crate::permissions::user(session)?),
+        | "generate_variants" | "apply_parent_prices" | "import_catalog" | "set_price" => commands::catalog::handle(connection, command, payload, crate::permissions::user(session)?),
         "list_customers" | "get_customer" | "save_customer" => commands::customers::handle(connection, command, payload),
         "stock_list" | "stock_movements" | "stock_adjust" | "stock_batch" => commands::stock::handle(connection, command, payload, crate::permissions::user(session)?),
         "list_documents" | "get_document" | "save_document" | "delete_draft" | "validate_document" | "cancel_document" | "convert_document" | "add_payment" | "document_print_data" => commands::documents::handle(connection, command, payload, crate::permissions::user(session)?),
@@ -29,7 +29,7 @@ pub fn mutates(command: &str) -> bool {
     matches!(command, "create_first_admin" | "login" | "logout" | "change_own_password" | "set_own_language"
         | "save_user" | "save_role" | "delete_role" | "save_settings" | "save_category" | "delete_category"
         | "save_price_level" | "delete_price_level" | "save_product" | "delete_product" | "save_customer"
-        | "save_brand" | "delete_brand" | "save_attribute" | "delete_attribute" | "generate_variants" | "apply_parent_prices" | "import_catalog" | "set_login_required"
+        | "save_brand" | "delete_brand" | "save_attribute" | "delete_attribute" | "generate_variants" | "apply_parent_prices" | "import_catalog" | "set_login_required" | "set_price"
         | "stock_adjust" | "stock_batch" | "save_document" | "delete_draft" | "validate_document" | "cancel_document"
         | "convert_document" | "add_payment" | "save_register" | "register_open" | "register_ensure" | "cash_move" | "register_close"
         | "pos_checkout" | "pos_refund" | "save_template" | "delete_template" | "delete_register" | "save_debt" | "settle_debt" | "delete_debt"

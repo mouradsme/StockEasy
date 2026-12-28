@@ -49,9 +49,8 @@ fn number(connection: &Connection, id: i64) -> Result<String> {
 /// Takes cash out of an open register session for a supplier payment.
 /// Returns the session the cash really left (today's automatic one when the till runs by itself).
 fn cash_out(connection: &Connection, session_id: Option<i64>, method: &str, amount: i64, reason: &str, user: &Session) -> Result<Option<i64>> {
-    let Some(session_id) = session_id else { return Ok(None) };
+    let Some(session_id) = super::registers::drawer(connection, session_id, user)? else { return Ok(None) };
     if method != "cash" { return Err(AppError::invalid("errors.invalid")); }
-    let session_id = super::registers::resolve(connection, session_id, user)?;
     super::registers::cash_available(connection, session_id, amount)?;
     connection.execute("INSERT INTO cash_movements(session_id,kind,amount,reason,user_id,created_at) VALUES(?,'out',?,?,?,?)", params![session_id, amount, reason, user.user_id, common::now()])?;
     Ok(Some(session_id))

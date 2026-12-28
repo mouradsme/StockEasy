@@ -5,7 +5,7 @@
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
-  import { can } from '../lib/session.svelte';
+  import { can, session } from '../lib/session.svelte';
   import { saveSettings } from '../lib/settings.svelte';
   import { refreshRegister } from '../lib/register.svelte';
   import { router, navigate, setNavigationGuard } from '../lib/router.svelte';
@@ -38,6 +38,8 @@
   const editable = $derived(can('settings.edit'));
   const dirty = $derived(ready && JSON.stringify(values) !== original);
   async function findPrinters() { try { printers = await listPrinters(); } catch { printers = []; } }
+  // Without cash registers, nothing on the sales tab or the wizard may speak of a till.
+  const salesOnly = (id: string) => id === 'sales' && session.noRegisters ? 'NoRegisters' : '';
   const prefixes = ['ticket', 'delivery', 'invoice', 'credit', 'receipt'];
   const flag = (key: string) => () => values[key] === '1';
   const setFlag = (key: string) => (next: boolean) => { values[key] = next ? '1' : '0'; saved = false; };
@@ -111,7 +113,7 @@
       <div class="section-tabs" role="tablist" aria-label={t('settings.title')} aria-orientation="vertical">
         {#each sections as item, index (item.id)}
           <button type="button" role="tab" id={`${uid}-tab-${item.id}`} aria-selected={section === item.id} aria-controls={`${uid}-panel`} tabindex={section === item.id ? 0 : -1} onclick={() => choose(item.id)} onkeydown={(event) => keyNav(event, index)}>
-            <span class="tab-icon"><item.icon size={19} /></span>{t(`settings.tab_${item.id}`)}
+            <span class="tab-icon"><item.icon size={19} /></span>{t(`settings.tab_${item.id}${salesOnly(item.id)}`)}
           </button>
         {/each}
       </div>
@@ -140,6 +142,7 @@
               <div class="field-block"><label class="field">{t('settings.currencySymbol')}<input aria-describedby={`${uid}-help2`} bind:value={values['currency.symbol']} maxlength={16} required /></label><small class="field-help" id={`${uid}-help2`}>{t('settings.currencySymbolHelp')}</small></div>
               <div class="field-block"><label class="field">{t('settings.currencyCode')}<input aria-describedby={`${uid}-help3`} bind:value={values['currency.code']} maxlength={16} required dir="ltr" /></label><small class="field-help" id={`${uid}-help3`}>{t('settings.currencyCodeHelp')}</small></div>
               <div class="field-block"><label class="field">{t('settings.decimals')}<select aria-describedby={`${uid}-help4`} bind:value={values['currency.decimals']}>{#each ['0', '1', '2', '3', '4'] as decimals}<option value={decimals}>{decimals}</option>{/each}</select></label><small class="field-help" id={`${uid}-help4`}>{t('settings.decimalsHelp')}</small></div>
+              <div class="field-block"><label class="field">{t('settings.measureDecimals')}<select bind:value={values['pos.measureDecimals']}>{#each ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'] as places}<option value={places}>{places}</option>{/each}</select></label><small class="field-help">{t('settings.measureDecimalsHelp')}</small></div>
             </div>
             <div class="section-card">
               <div class="field"><MoneyInput label={t('settings.defaultTax')} bind:value={() => Number(values['products.defaultTax'] ?? '0'), (next) => values['products.defaultTax'] = String(next)} min={0} max={10000} /><small class="field-help">{t('settings.defaultTaxHint')}</small></div>
@@ -147,9 +150,9 @@
           </div>
 
           <div data-section="sales" hidden={section !== 'sales'} class="section-panel">
-            <div class="section-intro"><ShoppingBasket size={26} /><div><h2>{t('settings.tab_sales')}</h2><p>{t('settings.intro_sales')}</p></div></div>
-            <ToggleRow label={t('settings.autoRegister')} help={t('settings.autoRegisterHelp')} bind:checked={flag('registers.auto'), setFlag('registers.auto')} disabled={pending || !editable} />
-            {#if values['registers.auto'] !== '1'}<ToggleRow label={t('settings.blindClose')} help={t('settings.blindCloseHelp')} bind:checked={flag('registers.blindClose'), setFlag('registers.blindClose')} disabled={pending || !editable} />{/if}
+            <div class="section-intro"><ShoppingBasket size={26} /><div><h2>{t(`settings.tab_sales${salesOnly('sales')}`)}</h2><p>{t(`settings.intro_sales${salesOnly('sales')}`)}</p></div></div>
+            {#if !session.noRegisters}<ToggleRow label={t('settings.autoRegister')} help={t('settings.autoRegisterHelp')} bind:checked={flag('registers.auto'), setFlag('registers.auto')} disabled={pending || !editable} />{/if}
+            {#if !session.noRegisters && values['registers.auto'] !== '1'}<ToggleRow label={t('settings.blindClose')} help={t('settings.blindCloseHelp')} bind:checked={flag('registers.blindClose'), setFlag('registers.blindClose')} disabled={pending || !editable} />{/if}
             <ToggleRow label={t('settings.autoPrintTicket')} help={t('settings.autoPrintTicketHelp')} bind:checked={flag('pos.autoPrint'), setFlag('pos.autoPrint')} disabled={pending || !editable} />
             <div class="section-card">
               <div class="field-block"><label class="field">{t('settings.reminderDays')}<input aria-describedby={`${uid}-help5`} type="number" min="1" max="3650" step="1" required bind:value={() => Number(values['customers.reminderDays'] ?? '30'), (next) => values['customers.reminderDays'] = String(Math.trunc(Number(next) || 0))} /></label><small class="field-help" id={`${uid}-help5`}>{t('settings.reminderDaysHint')}</small></div>
@@ -181,7 +184,7 @@
             <div class="section-intro"><Wrench size={26} /><div><h2>{t('settings.tab_advanced')}</h2><p>{t('settings.intro_advanced')}</p></div></div>
             <div class="section-card">
               <h3>{t('settings.wizardTitle')}</h3>
-              <p class="field-help">{t('settings.wizardHelp')}</p>
+              <p class="field-help">{t(session.noRegisters ? 'settings.wizardHelpNoRegisters' : 'settings.wizardHelp')}</p>
               <div class="row"><button type="button" onclick={() => openWizard()}><Wand2 size={17} />{t('settings.openWizard')}</button></div>
             </div>
             <div class="section-card">

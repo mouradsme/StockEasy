@@ -49,6 +49,32 @@ The UI runner defaults to port 1420; for the VS Code preview task use `npm run t
 
 Windows packaging is configured for an NSIS current-user installer with French, English and Arabic installer languages. Icon assets are generated from [scripts/generate-icon.ps1](scripts/generate-icon.ps1); see [docs/ICON_DESIGN.md](docs/ICON_DESIGN.md). Configuration and asset checks passed, but no native executable or installer has been built or installed successfully yet.
 
+## Version without sign-in
+
+A separate build for a shop where nobody should ever sign in. It opens straight into the owner's account: first-run setup asks only for the owner's name, and there is no login screen, password, sign-out, "Require sign-in" switch or Users page.
+
+```powershell
+npm run build:no-login
+```
+
+The installer is written to `src-tauri/target/release/bundle/nsis/` as `StockEasy_<version>_x64-no-login-setup.exe`. Use `npm run dev:no-login` to run it in development. The release workflow publishes it next to the normal installer.
+
+It is the same application to Windows: it installs over the normal version and uses the same database. A database with sign-in turned on opens directly (into the owner, or the first active administrator if the owner is disabled or has limited rights). Accounts and the sign-in setting are left unchanged, so reinstalling the normal version asks for passwords again; a shop first set up without sign-in has no password to ask for and keeps opening directly. Anyone who can use the computer has full access.
+
+The difference is the `no-login` cargo feature ([src-tauri/Cargo.toml](src-tauri/Cargo.toml)), enforced by the backend and reported to the interface by `setup_status`. Tests: `npm run test:rust` covers both behaviours, `npm run test:rust:no-login` checks the feature itself, and `npm run test:ui:build:no-login` followed by `npm run test:ui:no-login` runs the browser flow.
+
+## Version without cash registers
+
+For a shop that does not keep a till at all. It has no sign-in either, and on top of that no Registers page, till status, opening or closing, cash movements, Z-report or "take from the drawer" choice. Sales, refunds and payments work at once and record their method (cash, card, ...) with no till session.
+
+```powershell
+npm run build:no-registers
+```
+
+The installer is `StockEasy_<version>_x64-no-registers-setup.exe`, in the same folder; `npm run dev:no-registers` runs it in development. Like the no-login version it replaces the installed StockEasy and uses the same database: till history from another version is kept but not shown. With no till there is no expected cash, no counted difference, and supplier payments in cash are not checked against a drawer.
+
+The switch is the `no-registers` cargo feature, independent of `no-login`: `npm run tauri build -- --features no-registers` gives a build with sign-in and no registers. Tests: `npm run test:rust`, `npm run test:rust:no-registers`, then `npm run test:ui:build:no-registers` and `npm run test:ui:no-registers`.
+
 ## Architecture
 
 - [src/screens](src/screens) contains the Svelte screens. [src/lib/api.ts](src/lib/api.ts) sends `execute(command, payload)` through Tauri IPC.

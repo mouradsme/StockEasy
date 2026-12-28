@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { stockIgnored } from '../lib/settings.svelte';
   import { onMount } from 'svelte';
   import { Bell, PackageX, HandCoins, X } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -15,7 +16,8 @@
   let open = $state(false);
   let panel = $state<HTMLElement>();
   let button = $state<HTMLButtonElement>();
-  const count = $derived((notes?.stockCount ?? 0) + (notes?.debtCount ?? 0));
+  const stockCount = $derived(stockIgnored() ? 0 : notes?.stockCount ?? 0);
+  const count = $derived(stockCount + (notes?.debtCount ?? 0));
   let announced = false;
 
   async function refresh() {
@@ -56,7 +58,7 @@
           </button></li>{/each}</ul>
         </section>
       {/if}
-      {#if notes?.stockCount}
+      {#if notes && stockCount}
         <section><h3><PackageX size={15} />{t('notifications.stock', { count: notes.stockCount })}</h3>
           <ul>{#each notes.stock.slice(0, 8) as item (item.id)}<li><button type="button" disabled={!can('stock.view')} onclick={() => go(() => navigate('stock', { low: '1' }))}>
             <span class="main"><strong>{item.name}</strong><small>{t('notifications.threshold', { value: quantity(item.threshold) })}</small></span>
