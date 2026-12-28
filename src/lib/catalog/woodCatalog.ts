@@ -9,7 +9,7 @@
 export interface CatalogAxis { attribute: string; values: string[] }
 export interface CatalogItem { name: string; unit?: string; attributes?: CatalogAxis[]; brands?: string[] }
 export interface CatalogCategory { name: string; unit: string; qtyFormula?: string; items: CatalogItem[] }
-export interface Catalog { brands: string[]; attributes: { name: string; unit?: string; values?: string[] }[]; categories: CatalogCategory[] }
+export interface Catalog { brands: string[]; attributes: { name: string; unit?: string; dimension?: string; values?: string[] }[]; categories: CatalogCategory[] }
 
 const single = (name: string, unit: string, attributes: CatalogAxis[], brands?: string[], qtyFormula?: string): CatalogCategory =>
   ({ name, unit, ...(qtyFormula ? { qtyFormula } : {}), items: [{ name, attributes, ...(brands ? { brands } : {}) }] });
@@ -17,32 +17,32 @@ const single = (name: string, unit: string, attributes: CatalogAxis[], brands?: 
 export const woodCatalog: Catalog = {
   brands: ['SONOMA', 'BLANCO', 'BAROQUE', 'EVOGLOZ', 'DIFFERENT'],
   attributes: [
-    { name: 'Epaisseur', unit: 'mm' },
+    { name: 'Epaisseur', unit: 'mm', dimension: 'thickness' },
     { name: 'Faces' },
     { name: 'Type' },
     { name: 'Dimension' },
-    { name: 'Longueur', unit: 'cm' },
-    { name: 'Largeur', unit: 'cm' },
+    { name: 'Longueur', unit: 'cm', dimension: 'length' },
+    { name: 'Largeur', unit: 'cm', dimension: 'width' },
     { name: 'Choix' },
   ],
   categories: [
-    single('MDF Brut', 'pièce', [{ attribute: 'Epaisseur', values: ['2.5', '5', '12', '14', '17'] }]),
-    single('MDF Face', 'pièce', [
+    single('MDF Brut', 'U', [{ attribute: 'Epaisseur', values: ['2.5', '5', '12', '14', '17'] }]),
+    single('MDF Face', 'U', [
       { attribute: 'Epaisseur', values: ['7.5', '5', '12'] },
       { attribute: 'Faces', values: ['1F', '2F'] },
       { attribute: 'Type', values: ['Chene', 'Hetre'] },
     ]),
-    single('MDF Petit Importation', 'pièce', [{ attribute: 'Dimension', values: ['122x244'] }], ['BLANCO', 'BAROQUE']),
-    single('MDF Millaminé GM', 'pièce', [{ attribute: 'Dimension', values: ['122x244'] }], ['BLANCO', 'SONOMA']),
-    single('CTP', 'pièce', [{ attribute: 'Epaisseur', values: ['3.6', '5', '8', '12', '15'] }]),
-    single('Milaminé', 'pièce', [{ attribute: 'Epaisseur', values: ['16'] }], ['SONOMA', 'BLANCO', 'BAROQUE']),
-    single('High Gloss', 'pièce', [{ attribute: 'Dimension', values: ['122x280'] }], ['EVOGLOZ', 'DIFFERENT']),
+    single('MDF Petit Importation', 'U', [{ attribute: 'Dimension', values: ['122x244'] }], ['BLANCO', 'BAROQUE']),
+    single('MDF Millaminé GM', 'U', [{ attribute: 'Dimension', values: ['122x244'] }], ['BLANCO', 'SONOMA']),
+    single('CTP', 'U', [{ attribute: 'Epaisseur', values: ['3.6', '5', '8', '12', '15'] }]),
+    single('Milaminé', 'U', [{ attribute: 'Epaisseur', values: ['16'] }], ['SONOMA', 'BLANCO', 'BAROQUE']),
+    single('High Gloss', 'U', [{ attribute: 'Dimension', values: ['122x280'] }], ['EVOGLOZ', 'DIFFERENT']),
     // Length and width differ from plank to plank: they are asked at sale time. Volume in m³ from cm × cm × mm.
-    single('Bois Hetre', 'planche', [{ attribute: 'Epaisseur', values: ['27', '32', '40', '50', '60', '80'] }], undefined,
+    single('Bois Hetre', 'M3', [{ attribute: 'Epaisseur', values: ['27', '32', '40', '50', '60', '80'] }], undefined,
       'Pieces * Longueur * Largeur * Epaisseur / 10000000'),
-    single('Bois Blanc', 'planche', [{ attribute: 'Longueur', values: ['400'] }]),
+    single('Bois Blanc', 'U', [{ attribute: 'Longueur', values: ['400'] }]),
     // Billed by the linear metre: 462 pieces of 450 cm = 2079 m.
-    single('Bois Rouge', 'm linéaire', [
+    single('Bois Rouge', 'ML', [
       { attribute: 'Epaisseur', values: ['27', '32', '38', '51', '65', '76'] },
       { attribute: 'Longueur', values: ['100', '130', '150', '180', '345', '420', '450', '480', '510', '540', '570', '600'] },
       { attribute: 'Choix', values: ['1er', '5eme', '6eme'] },

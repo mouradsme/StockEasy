@@ -59,7 +59,9 @@
     const list = chosen[attribute.id] ?? [];
     chosen[attribute.id] = list.includes(value) ? list.filter(item => item !== value) : [...list, value];
   }
-  const axes = $derived(attributes.map(attribute => ({ attributeId: attribute.id, values: valuesOf(attribute) })).filter(axis => axis.values.length));
+  // Counter attributes are typed at sale time, so they never make variants.
+  const generated = $derived(attributes.filter(attribute => !attribute.atSale));
+  const axes = $derived(generated.map(attribute => ({ attributeId: attribute.id, values: valuesOf(attribute) })).filter(axis => axis.values.length));
   const combinations = $derived(axes.length || chosenBrands.length ? axes.reduce((count, axis) => count * axis.values.length, 1) * Math.max(1, chosenBrands.length) : 0);
 
   async function generate() {
@@ -100,8 +102,8 @@
 
   {#if generating}
     <div class="generator">
-      {#if !attributes.length && !brands.length}<p class="field-help">{t('products.noAttributesYet')}</p>{/if}
-      {#each attributes as attribute (attribute.id)}
+      {#if !generated.length && !brands.length}<p class="field-help">{t('products.noAttributesYet')}</p>{/if}
+      {#each generated as attribute (attribute.id)}
         <div class="axis">
           <strong>{attribute.name}{attribute.unit ? ` (${attribute.unit})` : ''}</strong>
           <div class="chips">

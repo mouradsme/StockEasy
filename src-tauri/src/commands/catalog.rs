@@ -4,13 +4,39 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
+/// What a product is sold in: piece, linear metre, square metre or cubic metre.
+const UNITS: [&str; 4] = ["U", "ML", "M2", "M3"];
+/// What an attribute can measure for the quantity of a product sold in ML, M2 or M3.
+const DIMENSIONS: [&str; 3] = ["length", "width", "thickness"];
+
+/// Maps a catalogue file's unit (or a quantity formula) to one of the four units.
+fn unit_code(unit: &str, formula: &str) -> &'static str {
+    let formula = formula.to_lowercase();
+    if formula.contains("largeur") { return if formula.contains("paisseur") { "M3" } else { "M2" }; }
+    if formula.contains("longueur") { return "ML"; }
+    match unit.trim().to_lowercase().as_str() {
+        "m3" | "m³" => "M3",
+        "m2" | "m²" => "M2",
+        "ml" | "m" | "mètre" | "metre" | "meter" => "ML",
+        other if other.starts_with('m') && other.contains("lin") => "ML",
+        _ => "U",
+    }
+}
+
+fn check_unit(unit: &str) -> Result<()> {
+    if !UNITS.contains(&unit.trim()) { return Err(AppError::invalid("errors.invalidUnit")); }
+    Ok(())
+}
+
 pub fn product(connection: &Connection, id: i64) -> Result<ProductRow> {
     let mut product = connection.query_row("SELECT id,sku,name,unit,tax_rate,cost,stock_qty,min_stock,active,category_id,supplier_id,brand_id,parent_id,(SELECT COUNT(*) FROM products v WHERE v.parent_id=products.id AND v.active=1) FROM products WHERE id=?", [id], |row| Ok(ProductRow {
         id: row.get(0)?, sku: row.get(1)?, name: row.get(2)?, unit: row.get(3)?, tax_rate: row.get(4)?, cost: row.get(5)?, stock_qty: row.get(6)?, min_stock: row.get(7)?, active: row.get(8)?, category_id: row.get(9)?, supplier_id: row.get(10)?,
         brand_id: row.get(11)?, parent_id: row.get(12)?, variant_count: row.get(13)?, prices: vec![], barcodes: vec![], attributes: vec![],
     }))?;
-    let mut statement = connection.prepare("SELECT pa.attribute_id,pa.value FROM product_attributes pa JOIN attributes a ON a.id=pa.attribute_id WHERE pa.product_id=? ORDER BY a.position,a.name")?;
-    product.attributes = statement.query_map([id], |row| Ok(ProductAttribute { attribute_id: row.get(0)?, value: row.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
+    // A variant also asks the counter attributes of the item it belongs to.
+    let mut statement = connection.prepare("SELECT a.id,COALESCE((SELECT value FROM product_attributes WHERE product_id=?1 AND attribute_id=a.id),'') FROM attributes a
+        WHERE a.id IN (SELECT attribute_id FROM product_attributes WHERE product_id=?1) OR (a.at_sale=1 AND a.id IN (SELECT attribute_id FROM product_attributes WHERE product_id=?2)) ORDER BY a.position,a.name")?;
+    product.attributes = statement.query_map(params![id, product.parent_id], |row| Ok(ProductAttribute { attribute_id: row.get(0)?, value: row.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
     let mut statement = connection.prepare("SELECT price_level_id,price FROM product_prices WHERE product_id=? ORDER BY price_level_id")?;
     product.prices = statement.query_map([id], |row| Ok(ProductPrice { price_level_id: row.get(0)?, price: row.get(1)? }))?.collect::<rusqlite::Result<_>>()?;
     let mut statement = connection.prepare("SELECT barcode FROM product_barcodes WHERE product_id=? ORDER BY barcode")?;
@@ -38,7 +64,7 @@ fn save(connection: &Connection, mut input: ProductInput, session: &Session) -> 
     }
     common::text(&input.sku, 100)?;
     common::text(&input.name, 300)?;
-    common::text(&input.unit, 32)?;
+    check_unit(&input.unit)?;
     money::rate(input.tax_rate)?;
     money::nonnegative(input.cost)?;
     money::nonnegative(input.min_stock)?;
@@ -108,8 +134,6 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
                 #[serde(flatten)] page: common::Page, category_id: Option<i64>, #[serde(default)] include_inactive: bool,
                 /// Leave out items whose variants are sold instead (the till and document pickers).
                 #[serde(default)] sellable: bool,
-                /// Only items, not their variants (the catalogue list when nothing is searched).
-                #[serde(default)] top_level: bool,
                 #[serde(default)] brand_id: Option<i64>, #[serde(default)] parent_id: Option<i64>,
             }
             let input: Input = common::decode(payload)?;
@@ -117,11 +141,11 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             let query = format!("%{}%", input.page.query);
             let filter = "FROM products p WHERE (?2 IS NULL OR category_id=?2) AND (?3=1 OR active=1)
                 AND (?6=0 OR NOT EXISTS(SELECT 1 FROM products v WHERE v.parent_id=p.id AND v.active=1))
-                AND (?7=0 OR p.parent_id IS NULL) AND (?8 IS NULL OR p.brand_id=?8) AND (?9 IS NULL OR p.parent_id=?9)
+                AND (?7 IS NULL OR p.brand_id=?7) AND (?8 IS NULL OR p.parent_id=?8)
                 AND (name LIKE ?1 OR sku LIKE ?1 OR EXISTS(SELECT 1 FROM product_barcodes b WHERE b.product_id=p.id AND b.barcode LIKE ?1) OR EXISTS(SELECT 1 FROM brands r WHERE r.id=p.brand_id AND r.name LIKE ?1))";
-            let total: i64 = connection.query_row(&format!("SELECT COUNT(*) {filter}"), params![query, input.category_id, input.include_inactive, 0, 0, input.sellable, input.top_level, input.brand_id, input.parent_id], |row| row.get(0))?;
+            let total: i64 = connection.query_row(&format!("SELECT COUNT(*) {filter}"), params![query, input.category_id, input.include_inactive, 0, 0, input.sellable, input.brand_id, input.parent_id], |row| row.get(0))?;
             let mut statement = connection.prepare(&format!("SELECT id {filter} ORDER BY name,id LIMIT ?4 OFFSET ?5"))?;
-            let ids = statement.query_map(params![query, input.category_id, input.include_inactive, input.page.limit, input.page.offset, input.sellable, input.top_level, input.brand_id, input.parent_id], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            let ids = statement.query_map(params![query, input.category_id, input.include_inactive, input.page.limit, input.page.offset, input.sellable, input.brand_id, input.parent_id], |row| row.get::<_, i64>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
             let rows = ids.into_iter().map(|id| product(connection, id)).collect::<Result<Vec<_>>>()?;
             Ok(json!({ "rows": rows, "total": total }))
         }
@@ -142,7 +166,7 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
             let input: Input = common::decode(payload)?;
             common::text(&input.name, 100)?;
             formula(&input.qty_formula)?;
-            if input.unit.len() > 32 || input.unit.contains('\0') { return Err(AppError::invalid("errors.invalid")); }
+            if !input.unit.trim().is_empty() { check_unit(&input.unit)?; }
             let id = if let Some(id) = input.id {
                 common::changed(connection.execute("UPDATE categories SET name=?,unit=?,qty_formula=? WHERE id=?", params![input.name.trim(), input.unit.trim(), input.qty_formula.trim(), id])?)?; id
             } else { connection.execute("INSERT INTO categories(name,unit,qty_formula) VALUES(?,?,?)", params![input.name.trim(), input.unit.trim(), input.qty_formula.trim()])?; connection.last_insert_rowid() };
@@ -160,19 +184,23 @@ pub fn handle(connection: &Connection, command: &str, payload: &Value, session: 
         }
         "delete_brand" => { common::changed(connection.execute("DELETE FROM brands WHERE id=?", [common::id(payload)?])?)?; Ok(Value::Null) }
         "list_attributes" => {
-            let mut rows = common::rows(connection, "SELECT id,name,unit,position FROM attributes ORDER BY position,name", [])?;
+            let mut rows = common::rows(connection, "SELECT id,name,unit,position,at_sale AS atSale,dimension FROM attributes ORDER BY position,name", [])?;
             for row in &mut rows {
                 let id = row["id"].as_i64().ok_or_else(AppError::internal)?;
                 let mut statement = connection.prepare("SELECT value FROM attribute_values WHERE attribute_id=? ORDER BY position,id")?;
+                row["atSale"] = json!(row["atSale"] == 1);
                 row["values"] = json!(statement.query_map([id], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
             }
             Ok(json!(rows))
         }
         "save_attribute" => {
             #[derive(Deserialize)] #[serde(rename_all = "camelCase")]
-            struct Input { id: Option<i64>, name: String, #[serde(default)] unit: String, #[serde(default)] position: i64, #[serde(default)] values: Vec<String> }
+            struct Input { id: Option<i64>, name: String, #[serde(default)] unit: String, #[serde(default)] position: i64, #[serde(default)] values: Vec<String>, #[serde(default)] at_sale: bool, #[serde(default)] dimension: String }
             let input: Input = common::decode(payload)?;
-            Ok(json!({ "id": save_attribute(connection, input.id, &input.name, &input.unit, input.position, &input.values, true)? }))
+            let id = save_attribute(connection, input.id, &input.name, &input.unit, input.position, &input.values, true)?;
+            connection.execute("UPDATE attributes SET at_sale=? WHERE id=?", params![input.at_sale, id])?;
+            set_dimension(connection, id, &input.dimension)?;
+            Ok(json!({ "id": id }))
         }
         "delete_attribute" => { common::changed(connection.execute("DELETE FROM attributes WHERE id=?", [common::id(payload)?])?)?; Ok(Value::Null) }
         "generate_variants" => {
@@ -232,13 +260,28 @@ fn formula(text: &str) -> Result<()> {
     Ok(())
 }
 
+/// Only one attribute gives each dimension: the latest one chosen.
+fn set_dimension(connection: &Connection, id: i64, dimension: &str) -> Result<()> {
+    if !dimension.is_empty() {
+        if !DIMENSIONS.contains(&dimension) { return Err(AppError::invalid("errors.invalid")); }
+        connection.execute("UPDATE attributes SET dimension='' WHERE dimension=?", [dimension])?;
+    }
+    connection.execute("UPDATE attributes SET dimension=? WHERE id=?", params![dimension, id])?;
+    Ok(())
+}
+
 fn set_attributes(connection: &Connection, id: i64, attributes: &[ProductAttribute]) -> Result<()> {
     connection.execute("DELETE FROM product_attributes WHERE product_id=?", [id])?;
     for attribute in attributes {
-        if attribute.value.trim().is_empty() { continue; }
+        // A blank value is kept for a counter attribute: that is how a product asks for it at sale time.
+        if attribute.value.trim().is_empty() && !at_sale(connection, attribute.attribute_id)? { continue; }
         connection.execute("INSERT INTO product_attributes(product_id,attribute_id,value) VALUES(?,?,?)", params![id, attribute.attribute_id, attribute.value.trim()])?;
     }
     Ok(())
+}
+
+fn at_sale(connection: &Connection, id: i64) -> Result<bool> {
+    Ok(connection.query_row("SELECT at_sale FROM attributes WHERE id=?", [id], |row| row.get(0))?)
 }
 
 /// Creates or renames an attribute and adds any values it does not have yet (or replaces them when `replace`).
@@ -271,6 +314,7 @@ fn generate(connection: &Connection, parent_id: i64, axes: &[Axis], brand_ids: &
     let mut resolved: Vec<(i64, String, Vec<String>)> = Vec::new();
     for axis in axes {
         if !seen.insert(axis.attribute_id) { return Err(AppError::invalid("errors.invalid")); }
+        if at_sale(connection, axis.attribute_id)? { continue; }
         let unit: String = connection.query_row("SELECT unit FROM attributes WHERE id=?", [axis.attribute_id], |row| row.get(0))?;
         let mut values: Vec<String> = Vec::new();
         for value in &axis.values { common::text(value, 100)?; if !values.iter().any(|known| known.eq_ignore_ascii_case(value.trim())) { values.push(value.trim().to_string()); } }
@@ -296,7 +340,8 @@ fn generate(connection: &Connection, parent_id: i64, axes: &[Axis], brand_ids: &
     let existing_rows = statement.query_map([parent_id], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     let mut existing = HashSet::new();
     for (id, brand) in existing_rows {
-        let mut values = product(connection, id)?.attributes.into_iter().map(|item| (item.attribute_id, item.value.to_lowercase())).collect::<Vec<_>>();
+        let mut values = Vec::new();
+        for item in product(connection, id)?.attributes { if !at_sale(connection, item.attribute_id)? { values.push((item.attribute_id, item.value.to_lowercase())); } }
         values.sort();
         existing.insert((brand, values));
     }
@@ -325,7 +370,7 @@ fn generate(connection: &Connection, parent_id: i64, axes: &[Axis], brand_ids: &
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct CatalogAttribute { name: String, #[serde(default)] unit: String, #[serde(default)] values: Vec<String> }
+struct CatalogAttribute { name: String, #[serde(default)] unit: String, #[serde(default)] values: Vec<String>, #[serde(default)] dimension: String }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CatalogAxis { attribute: String, values: Vec<String> }
@@ -361,34 +406,33 @@ fn import(connection: &Connection, catalog: Catalog) -> Result<Value> {
     for name in &catalog.brands { brand(connection, name)?; }
     for (position, attribute) in catalog.attributes.iter().enumerate() {
         let id = find(connection, "SELECT id FROM attributes WHERE name=?", &attribute.name)?;
-        match id {
-            Some(id) => { save_attribute(connection, Some(id), &attribute.name, &attribute.unit, position as i64, &attribute.values, false)?; }
-            None => { save_attribute(connection, None, &attribute.name, &attribute.unit, position as i64, &attribute.values, false)?; }
-        }
+        let id = save_attribute(connection, id, &attribute.name, &attribute.unit, position as i64, &attribute.values, false)?;
+        // Never takes a dimension over from an attribute the shop already chose.
+        let taken: bool = connection.query_row("SELECT EXISTS(SELECT 1 FROM attributes WHERE dimension=?1 OR (id=?2 AND dimension!=''))", params![attribute.dimension, id], |row| row.get(0))?;
+        if !attribute.dimension.is_empty() && !taken { set_dimension(connection, id, &attribute.dimension)?; }
     }
     for category in &catalog.categories {
         common::text(&category.name, 100)?;
         formula(&category.qty_formula)?;
         let category_id = match find(connection, "SELECT id FROM categories WHERE name=?", &category.name)? {
             Some(id) => {
-                connection.execute("UPDATE categories SET unit=CASE WHEN unit='' THEN ? ELSE unit END, qty_formula=CASE WHEN qty_formula='' THEN ? ELSE qty_formula END WHERE id=?", params![category.unit.trim(), category.qty_formula.trim(), id])?;
+                connection.execute("UPDATE categories SET unit=CASE WHEN unit='' THEN ? ELSE unit END, qty_formula=CASE WHEN qty_formula='' THEN ? ELSE qty_formula END WHERE id=?", params![unit_code(&category.unit, &category.qty_formula), category.qty_formula.trim(), id])?;
                 id
             }
             None => {
-                connection.execute("INSERT INTO categories(name,unit,qty_formula) VALUES(?,?,?)", params![category.name.trim(), category.unit.trim(), category.qty_formula.trim()])?;
+                connection.execute("INSERT INTO categories(name,unit,qty_formula) VALUES(?,?,?)", params![category.name.trim(), unit_code(&category.unit, &category.qty_formula), category.qty_formula.trim()])?;
                 categories += 1;
                 connection.last_insert_rowid()
             }
         };
         for item in &category.items {
             common::text(&item.name, 300)?;
-            let unit = item.unit.clone().unwrap_or_else(|| category.unit.clone());
-            common::text(&unit, 32)?;
+            let unit = unit_code(item.unit.as_deref().unwrap_or(&category.unit), &category.qty_formula);
             let parent = match connection.query_row("SELECT id FROM products WHERE name=? AND parent_id IS NULL", [item.name.trim()], |row| row.get::<_, i64>(0)).optional()? {
                 Some(id) => id,
                 None => {
                     let tax: i64 = connection.query_row("SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key='products.defaultTax'),0)", [], |row| row.get(0))?;
-                    connection.execute("INSERT INTO products(sku,name,unit,tax_rate,cost,min_stock,active,category_id) VALUES(?,?,?,?,0,0,1,?)", params![next_sku(connection)?, item.name.trim(), unit.trim(), money::rate(tax).unwrap_or(0), category_id])?;
+                    connection.execute("INSERT INTO products(sku,name,unit,tax_rate,cost,min_stock,active,category_id) VALUES(?,?,?,?,0,0,1,?)", params![next_sku(connection)?, item.name.trim(), unit, money::rate(tax).unwrap_or(0), category_id])?;
                     items += 1;
                     connection.last_insert_rowid()
                 }

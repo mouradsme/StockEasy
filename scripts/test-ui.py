@@ -154,13 +154,13 @@ def run(url, executable):
                 page.get_by_role("button", name=text("products", "new"), exact=True).click()
                 expect(page.get_by_label(text("products", "tax"), exact=True)).to_have_count(0)
                 page.get_by_label(text("products", "name"), exact=True).fill("Test coffee")
-                page.get_by_label(text("products", "unit"), exact=True).fill("Piece")
+                page.get_by_label(text("products", "unit"), exact=True).select_option("U")
                 page.get_by_label(text("products", "initialStock"), exact=True).fill("10.000")
                 page.get_by_label(text("setup", "retail"), exact=True).fill("119.00")
                 page.get_by_role("button", name=text("products", "addBarcode"), exact=True).click()
                 page.get_by_label(text("products", "barcode"), exact=True).fill("1234567890123")
                 page.get_by_role("button", name=text("common", "save"), exact=True).click()
-                expect(page.get_by_role("cell", name="Test coffee Piece", exact=True)).to_be_visible()
+                expect(page.get_by_role("cell", name="Test coffee U", exact=True)).to_be_visible()
                 products = backend.execute("search_products", {"query": "Test coffee", "limit": 10, "offset": 0})
                 assert products["rows"][0]["sku"] == "P00001" and products["rows"][0]["taxRate"] == 1900
                 assert products["rows"][0]["stockQty"] == 10000

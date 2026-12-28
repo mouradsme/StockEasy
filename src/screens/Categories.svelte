@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { UNITS } from '../lib/catalog/catalog';
   import { onMount } from 'svelte';
   import { Plus, Pencil, Trash2, Save, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-svelte';
   import { execute } from '../lib/api';
@@ -47,7 +48,7 @@
 <section class="section">
   <header class="page-header"><h2>{t('products.categories')}</h2>{#if can('products.edit')}<button disabled={pending} onclick={() => edit()}><Plus size={18} />{t('products.newCategory')}</button>{/if}</header>
   {#if error}<p class="alert error" role="alert">{error}</p>{/if}{#if notice}<p class="alert success" role="status">{t(notice)}</p>{/if}
-  {#if editing && can('products.edit')}<form onsubmit={save}><fieldset disabled={pending}><div class="toolbar"><label class="field search">{t('common.name')}<input bind:value={name} maxlength={100} required /></label><label class="field">{t('products.unit')}<input bind:value={unit} maxlength={32} /></label></div>
+  {#if editing && can('products.edit')}<form onsubmit={save}><fieldset disabled={pending}><div class="toolbar"><label class="field search">{t('common.name')}<input bind:value={name} maxlength={100} required /></label><label class="field">{t('products.unit')}<select bind:value={unit}><option value="">{t('common.none')}</option>{#each UNITS as code}<option value={code}>{t(`products.unit${code}`)}</option>{/each}</select></label></div>
     <div class="field"><label for="category-formula">{t('products.qtyFormula')}</label><input id="category-formula" bind:value={qtyFormula} maxlength={500} placeholder="Pieces * Longueur / 100" aria-invalid={!formulaOk} aria-describedby="category-formula-help" /><span id="category-formula-help" class:field-error={!formulaOk} class:field-help={formulaOk}>{t(formulaOk ? 'products.qtyFormulaHelp' : 'errors.invalidFormula')}</span></div>
     <div class="toolbar"><button type="submit" disabled={!formulaOk}><Save size={16} />{t(pending ? 'common.saving' : 'common.save')}</button><button type="button" onclick={() => editing = false}>{t('common.cancel')}</button></div></fieldset></form>{/if}
   <div class="toolbar"><input class="search" aria-label={t('common.search')} placeholder={t('common.search')} bind:value={query} oninput={() => page = 0} /><button class="icon-button" title={t('common.refresh')} aria-label={t('common.refresh')} disabled={loading || pending} onclick={() => void load()}><RefreshCw size={18} /></button></div>

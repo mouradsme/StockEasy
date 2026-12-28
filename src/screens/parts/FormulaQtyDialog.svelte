@@ -2,52 +2,54 @@
   import { Check, Calculator } from 'lucide-svelte';
   import { t } from '../../lib/i18n.svelte';
   import { quantity } from '../../lib/format';
-  import { formulaQuantity, readNumber } from '../../lib/catalog/formula';
-  import { formulaDetail, formulaInputs, type Attribute, type FormulaInput } from '../../lib/catalog/catalog';
+  import { PIECES } from '../../lib/catalog/formula';
+  import { formulaDetail, salePlan, saleQuantity, type Attribute, type CategoryInfo, type FormulaInput, type SalePlan } from '../../lib/catalog/catalog';
   import Dialog from '../../lib/ui/Dialog.svelte';
 
   /**
-   * Asks the pieces sold (and any size the product does not store) and computes the billed quantity
-   * with the category's formula, for example 462 pieces of 4.50 m = 2079 m.
+   * Asks the pieces sold, any size the product does not store and its counter attributes, and computes the billed
+   * quantity, for example 462 pieces of 4.50 m = 2079 m.
    */
-  let { open = $bindable(false), product, formula, attributes, onconfirm }: {
+  let { open = $bindable(false), product, categories, attributes, onconfirm }: {
     open?: boolean;
-    product: { name: string; unit: string; attributes?: { attributeId: number; value: string }[] } | null;
-    formula: string;
+    product: { name: string; unit: string; categoryId?: number | null; attributes?: { attributeId: number; value: string }[] } | null;
+    categories: CategoryInfo[];
     attributes: Attribute[];
     onconfirm: (computed: { qty: number; detail: string }) => void;
   } = $props();
   const uid = $props.id();
+  let plan = $state<SalePlan | null>(null);
   let inputs = $state<FormulaInput[]>([]);
   let error = $state('');
   $effect(() => {
-    if (open && product) { inputs = formulaInputs(formula, product, attributes); error = ''; }
+    if (open && product) { plan = salePlan(product, categories, attributes); inputs = plan ? plan.inputs.map(input => ({ ...input })) : []; error = ''; }
   });
   const result = $derived.by(() => {
-    if (inputs.some(input => !input.value.trim())) return null;
-    const values = Object.fromEntries(inputs.map(input => [input.key, readNumber(input.value)]));
-    if (Object.values(values).some(value => Number.isNaN(value))) return { qty: 0, error: 'errors.formulaValue' };
-    try { return { qty: formulaQuantity(formula, values), error: '' }; }
+    if (!plan || inputs.some(input => !input.value.trim())) return null;
+    try { return { qty: saleQuantity(plan, inputs), error: '' }; }
     catch (cause) { return { qty: 0, error: cause instanceof Error ? cause.message : 'errors.formulaValue' }; }
   });
+  const name = (input: FormulaInput) => input.key === PIECES ? t('products.pieces') : input.label || t(`products.${input.key}`);
+  const computation = $derived(inputs.filter(input => !input.text).map(name).join(' × '));
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!result || result.error) { error = t(result?.error ?? 'errors.formulaValue'); return; }
-    onconfirm({ qty: result.qty, detail: formulaDetail(inputs) });
+    if (!plan || !result || result.error) { error = t(result?.error || 'errors.formulaValue'); return; }
+    onconfirm({ qty: result.qty, detail: formulaDetail(inputs, plan) });
     open = false;
   }
 </script>
 
 <Dialog bind:open title={product?.name ?? ''}>
   <form onsubmit={submit} class="formula-form">
-    <p class="field-help"><Calculator size={15} /> {t('products.formulaSale')} <code>{formula}</code></p>
+    <p class="field-help"><Calculator size={15} /> {t('products.formulaSale')} <code>{Object.keys(plan?.factors ?? {}).length || !plan ? computation : plan.formula}</code></p>
     {#each inputs as input, index (input.key)}
       {#if input.fixed}
-        <div class="fixed-value"><span>{input.label}</span><strong>{input.value}{input.unit}</strong></div>
+        <div class="fixed-value"><span>{name(input)}</span><strong>{input.value}{input.unit}</strong></div>
       {:else}
-        <label class="field" for={`${uid}-${input.key}`}>{input.key === 'pieces' ? t('products.pieces') : input.label}{input.unit ? ` (${input.unit})` : ''}
-          <input id={`${uid}-${input.key}`} bind:value={inputs[index].value} inputmode="decimal" required autocomplete="off" />
+        <label class="field" for={`${uid}-${input.key}`}>{name(input)}{input.unit ? ` (${input.unit})` : ''}
+          <input id={`${uid}-${input.key}`} bind:value={inputs[index].value} inputmode={input.text ? 'text' : 'decimal'} maxlength={100} list={input.options.length ? `${uid}-${input.key}-values` : undefined} required autocomplete="off" />
         </label>
+        {#if input.options.length}<datalist id={`${uid}-${input.key}-values`}>{#each input.options as value}<option {value}></option>{/each}</datalist>{/if}
       {/if}
     {/each}
     <div class="formula-result" aria-live="polite">

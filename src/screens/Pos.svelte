@@ -20,7 +20,7 @@
   import PaymentDialog, { type SaleResult } from './PaymentDialog.svelte';
   import RefundDialog from './RefundDialog.svelte';
   import FormulaQtyDialog from './parts/FormulaQtyDialog.svelte';
-  import { formulaOf, listAttributes, type Attribute, type CategoryInfo } from '../lib/catalog/catalog';
+  import { listAttributes, salePlan, type Attribute, type CategoryInfo } from '../lib/catalog/catalog';
   let { ondirty }: { ondirty?:(dirty:boolean)=>void } = $props();
   interface Level { id:number; name:string; isDefault:boolean }
   interface Customer { id:number; name:string; priceLevelId:number|null; active:boolean }
@@ -113,8 +113,8 @@
   /** Each tariff keeps its own colour so the cashier always sees which prices are in use. */
   function tariffIndex(id:number) { return Math.max(0, levels.findIndex(level => level.id === id)) % 6; }
   function add(product:Product, computed?:{ qty:number; detail:string }) {
-    // Products sold by a formula (length, volume…) first ask for the pieces and sizes.
-    if (!computed && formulaOf(product, categories)) {
+    // Products sold by length, area or volume, or with counter attributes, first ask for the pieces and values.
+    if (!computed && salePlan(product, categories, attributes)) {
       if (!product.prices.some(price => price.priceLevelId === priceLevelId)) { error = t('errors.priceMissing'); return; }
       formulaProduct = product; formulaOpen = true; return;
     }
@@ -247,7 +247,7 @@
 </div>
 
 {#if register.current}<PaymentDialog bind:open={paymentOpen} sessionId={register.current.id} total={totals.ttc} {lines} {discount} {priceLevelId} customerId={customer?.id ?? null} customerName={customer?.name ?? null} onpickcustomer={() => { customerOpen = true; creatingCustomer = false; customerQuery = ''; void findCustomers(true); }} onnewcustomer={() => { customerOpen = true; customerQuery = ''; startCustomer(); }} oncomplete={completed}/>{/if}
-<FormulaQtyDialog bind:open={formulaOpen} product={formulaProduct} formula={formulaProduct ? formulaOf(formulaProduct, categories) : ''} {attributes} onconfirm={computed => { if (formulaProduct) add(formulaProduct, computed); }}/>
+<FormulaQtyDialog bind:open={formulaOpen} product={formulaProduct} {categories} {attributes} onconfirm={computed => { if (formulaProduct) add(formulaProduct, computed); }}/>
 <Dialog bind:open={customerOpen} title={t(creatingCustomer ? 'customers.new' : 'pos.customer')} busy={savingCustomer}>
   {#if creatingCustomer}
     <form class="quick-customer" onsubmit={createCustomer}>

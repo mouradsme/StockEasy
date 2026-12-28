@@ -30,7 +30,7 @@ fn login(state: &State, username: &str) -> Value {
 }
 
 fn product_input(sku: &str, price: i64, initial: i64) -> Value {
-    json!({ "sku": sku, "name": sku, "unit": "pc", "taxRate": 1900, "cost": 50, "minStock": 1000, "active": true, "categoryId": null, "barcodes": [format!("BAR-{sku}")], "prices": [{"priceLevelId": 1, "price": price}], "initialStock": initial })
+    json!({ "sku": sku, "name": sku, "unit": "U", "taxRate": 1900, "cost": 50, "minStock": 1000, "active": true, "categoryId": null, "barcodes": [format!("BAR-{sku}")], "prices": [{"priceLevelId": 1, "price": price}], "initialStock": initial })
 }
 
 fn product(state: &State, sku: &str, price: i64, initial: i64) -> i64 {
@@ -833,6 +833,9 @@ fn catalog_import_adds_only_what_is_missing() {
     assert!(categories.as_array().unwrap().iter().any(|category| category["qtyFormula"] == json!("Pieces * Longueur / 100")));
     let attributes = call(&state, "list_attributes", json!({}));
     assert_eq!(attributes[0]["values"], json!(["3.6", "5", "16"]));
+    let mut units = call(&state, "search_products", json!({ "limit": 50 }))["rows"].as_array().unwrap().iter().map(|row| row["unit"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    units.sort(); units.dedup();
+    assert_eq!(units, ["ML", "U"]);
 }
 
 #[test]
@@ -863,4 +866,77 @@ fn stock_batch_sets_or_adds_quantities_all_or_nothing() {
     login(&state, "cashier");
     fail(&state, "stock_batch", json!({"mode":"set","reason":"x","lines":[{"productId":first,"qty":1}]}), "stock.adjust");
     ledger(&state);
+}
+
+#[test]
+fn products_are_sold_only_in_the_four_units() {
+    let state = setup();
+    for (index, unit) in ["U", "ML", "M2", "M3"].iter().enumerate() {
+        let mut input = product_input(&format!("UNIT-{index}"), 100, 0);
+        input["unit"] = json!(unit);
+        call(&state, "save_product", input);
+    }
+    let mut input = product_input("BAD", 100, 0);
+    input["unit"] = json!("kg");
+    fail(&state, "save_product", input, "errors.invalidUnit");
+    fail(&state, "save_category", json!({ "name": "Wood", "unit": "planche" }), "errors.invalidUnit");
+    call(&state, "save_category", json!({ "name": "Wood", "unit": "" }));
+}
+
+#[test]
+fn counter_sale_attributes_are_not_generated_and_reach_the_variants() {
+    let state = setup();
+    let thickness = call(&state, "save_attribute", json!({ "name": "Epaisseur", "unit": "mm", "values": ["5", "12"], "dimension": "thickness" }))["id"].as_i64().unwrap();
+    let choice = call(&state, "save_attribute", json!({ "name": "Choix", "values": ["1er", "2eme"], "atSale": true, "position": 1 }))["id"].as_i64().unwrap();
+    let attributes = call(&state, "list_attributes", json!({}));
+    assert_eq!((&attributes[0]["atSale"], &attributes[0]["dimension"]), (&json!(false), &json!("thickness")));
+    assert_eq!((&attributes[1]["atSale"], &attributes[1]["dimension"]), (&json!(true), &json!("")));
+    let mut input = product_input("BOARD", 1000, 0);
+    input["initialStock"] = Value::Null;
+    input["attributes"] = json!([{ "attributeId": choice, "value": "" }, { "attributeId": thickness, "value": "" }]);
+    let parent = call(&state, "save_product", input)["id"].as_i64().unwrap();
+    // A blank value is kept only for an attribute entered at the counter: that is how a product asks for it.
+    assert_eq!(call(&state, "get_product", json!({ "id": parent }))["attributes"], json!([{ "attributeId": choice, "value": "" }]));
+    let axes = json!([{ "attributeId": thickness, "values": ["5", "12"] }, { "attributeId": choice, "values": ["1er", "2eme"] }]);
+    assert_eq!(call(&state, "generate_variants", json!({ "productId": parent, "axes": axes }))["created"], json!(2));
+    let variants = call(&state, "search_products", json!({ "parentId": parent, "limit": 50 }));
+    assert_eq!(variants["rows"][0]["name"], json!("BOARD 12mm"));
+    assert!(variants["rows"][0]["attributes"].as_array().unwrap().contains(&json!({ "attributeId": choice, "value": "" })));
+    fail(&state, "generate_variants", json!({ "productId": parent, "axes": [{ "attributeId": choice, "values": ["1er"] }] }), "errors.noVariantAxes");
+}
+
+#[test]
+fn a_variant_asks_the_counter_attributes_added_to_its_item_later() {
+    let state = setup();
+    let choice = call(&state, "save_attribute", json!({ "name": "Choix", "atSale": true }))["id"].as_i64().unwrap();
+    let mut input = product_input("BOARD", 1000, 0);
+    input["initialStock"] = Value::Null;
+    let parent = call(&state, "save_product", input.clone())["id"].as_i64().unwrap();
+    let mut child = product_input("BOARD-1", 1000, 0);
+    child["parentId"] = json!(parent);
+    let child = call(&state, "save_product", child)["id"].as_i64().unwrap();
+    input["id"] = json!(parent);
+    input["attributes"] = json!([{ "attributeId": choice, "value": "" }]);
+    call(&state, "save_product", input);
+    assert_eq!(call(&state, "get_product", json!({ "id": child }))["attributes"], json!([{ "attributeId": choice, "value": "" }]));
+}
+
+#[test]
+fn old_units_are_converted_to_the_four_units() {
+    let mut connection = Connection::open_in_memory().unwrap();
+    for sql in [
+        include_str!("db/migrations/0001_init.sql"), include_str!("db/migrations/0002_insights.sql"), include_str!("db/migrations/0003_on_account.sql"),
+        include_str!("db/migrations/0004_supply.sql"), include_str!("db/migrations/0005_barcode_toggle.sql"), include_str!("db/migrations/0006_simple_till_printing.sql"),
+        include_str!("db/migrations/0007_setup_wizard.sql"), include_str!("db/migrations/0008_catalog_variants.sql"),
+    ] { connection.execute_batch(sql).unwrap(); }
+    connection.execute_batch("
+        INSERT INTO categories(id,name,unit,qty_formula) VALUES (1,'Hetre','planche','Pieces * Longueur * Largeur * Epaisseur / 10000000'),(2,'Rouge','m linéaire','Pieces * Longueur / 100'),(3,'Autre','','');
+        INSERT INTO products(sku,name,unit,category_id,tax_rate,cost) VALUES ('A','A','planche',1,0,0),('B','B','m linéaire',2,0,0),('C','C','kg',3,0,0),('D','D','pièce',NULL,0,0),('E','E','m²',NULL,0,0),('F','F','M3',NULL,0,0),('G','G','Mètre',NULL,0,0);
+        INSERT INTO attributes(name) VALUES ('Épaisseur'),('Longueur'),('Largeur'),('Faces');
+        PRAGMA user_version=8;").unwrap();
+    crate::db::initialize(&mut connection).unwrap();
+    let column = |sql: &str| { let mut statement = connection.prepare(sql).unwrap(); statement.query_map([], |row| row.get::<_, String>(0)).unwrap().collect::<Result<Vec<_>, _>>().unwrap() };
+    assert_eq!(column("SELECT unit FROM products ORDER BY sku"), ["M3", "ML", "U", "U", "M2", "M3", "ML"]);
+    assert_eq!(column("SELECT unit FROM categories ORDER BY id"), ["M3", "ML", ""]);
+    assert_eq!(column("SELECT dimension FROM attributes ORDER BY id"), ["thickness", "length", "width", ""]);
 }

@@ -20,7 +20,7 @@
   import { navigate, router } from '../lib/router.svelte';
   import MoneyInput from '../lib/ui/MoneyInput.svelte';
   import QtyInput from '../lib/ui/QtyInput.svelte';
-  import { listAttributes, listBrands, type Attribute, type Brand } from '../lib/catalog/catalog';
+  import { UNITS, listAttributes, listBrands, type Attribute, type Brand } from '../lib/catalog/catalog';
   import Variants from './parts/Variants.svelte';
 
   let { id = router.params.id ? Number(router.params.id) : null, parentId = null, onsaved = () => navigate('products'), embedded = false, onclose = () => navigate('products'), onedit }:
@@ -28,7 +28,7 @@
       /** Opens another product in the same editor (a variant, or the item a variant belongs to); null + parent creates a variant. */
       onedit?: (id: number | null, parentId?: number | null) => void } = $props();
   const editorId = $props.id();
-  let product = $state<Omit<Product, 'id' | 'stockQty'>>({ sku: '', name: '', unit: '', taxRate: 0, cost: 0, minStock: 0, active: true, categoryId: null, supplierId: null, prices: [], barcodes: [], brandId: null, parentId: null, attributes: [] });
+  let product = $state<Omit<Product, 'id' | 'stockQty'>>({ sku: '', name: '', unit: 'U', taxRate: 0, cost: 0, minStock: 0, active: true, categoryId: null, supplierId: null, prices: [], barcodes: [], brandId: null, parentId: null, attributes: [] });
   let brands = $state<Brand[]>([]);
   let attributes = $state<Attribute[]>([]);
   let parentName = $state('');
@@ -89,7 +89,7 @@
     if (pending || loading || !ready || !can('products.edit')) return;
     pending = true; error = ''; saved = false;
     try {
-      await execute('save_product', { ...product, attributes: (product.attributes ?? []).filter(item => item.value.trim()), id, initialStock: id === null && can('stock.adjust') ? initialStock : null });
+      await execute('save_product', { ...product, attributes: (product.attributes ?? []).filter(item => item.value.trim() || attributes.find(entry => entry.id === item.attributeId)?.atSale), id, initialStock: id === null && can('stock.adjust') ? initialStock : null });
       saved = true; onsaved();
     } catch (cause) { error = errorMessage(cause); }
     finally { pending = false; }
@@ -106,9 +106,8 @@
         <div class="form-grid">
           {#if !creating}<div class="field"><label for={`${editorId}-sku`}>{t('products.sku')}</label><input id={`${editorId}-sku`} bind:value={product.sku} maxlength={100} placeholder={t('products.skuAuto')} aria-describedby={`${editorId}-sku-help`} /><span id={`${editorId}-sku-help`} class="field-help">{t('products.skuHelp')}</span></div>{/if}
           <label class="field">{t('products.name')}<input bind:value={product.name} required maxlength={300} /></label>
-          <label class="field">{t('products.unit')}<input bind:value={product.unit} required maxlength={32} list={`${editorId}-units`} /></label>
-          <datalist id={`${editorId}-units`}><option value={t('products.unitPiece')}></option><option value={t('products.unitKg')}></option><option value={t('products.unitLitre')}></option></datalist>
-          <label class="field">{t('products.category')}<select bind:value={product.categoryId} onchange={() => { const unit = categories.find(category => category.id === product.categoryId)?.unit; if (unit && !product.unit.trim()) product.unit = unit; }}><option value={null}>{t('common.none')}</option>{#each categories as category}<option value={category.id}>{category.name}</option>{/each}</select></label>
+          <div class="field"><label for={`${editorId}-unit`}>{t('products.unit')}</label><select id={`${editorId}-unit`} bind:value={product.unit} required>{#each UNITS as unit}<option value={unit}>{t(`products.unit${unit}`)}</option>{/each}</select></div>
+          <label class="field">{t('products.category')}<select bind:value={product.categoryId} onchange={() => { const unit = categories.find(category => category.id === product.categoryId)?.unit; if (unit && creating) product.unit = unit; }}><option value={null}>{t('common.none')}</option>{#each categories as category}<option value={category.id}>{category.name}</option>{/each}</select></label>
           {#if brands.length}<label class="field">{t('products.brand')}<select bind:value={product.brandId}><option value={null}>{t('common.none')}</option>{#each brands as brand}<option value={brand.id}>{brand.name}</option>{/each}</select></label>{/if}
           {#if suppliers.length && !creating}<label class="field">{t('products.supplier')}<select bind:value={product.supplierId}><option value={null}>{t('common.none')}</option>{#each suppliers as supplier}<option value={supplier.id}>{supplier.name}</option>{/each}</select></label>{/if}
           <label class="field" for={`${editorId}-cost`}>{t('products.cost')}<MoneyInput id={`${editorId}-cost`} bind:value={product.cost} {decimals} min={0} required /></label>
@@ -127,7 +126,7 @@
           {#each product.attributes ?? [] as item, index (item.attributeId)}
             {@const attribute = attributes.find(entry => entry.id === item.attributeId)}
             <div class="field"><label for={`${editorId}-attr-${item.attributeId}`}>{attribute?.name ?? '?'}{attribute?.unit ? ` (${attribute.unit})` : ''}</label>
-              <div class="toolbar attribute-row"><input id={`${editorId}-attr-${item.attributeId}`} bind:value={product.attributes![index].value} maxlength={100} list={`${editorId}-values-${item.attributeId}`} />
+              <div class="toolbar attribute-row"><input id={`${editorId}-attr-${item.attributeId}`} bind:value={product.attributes![index].value} maxlength={100} list={`${editorId}-values-${item.attributeId}`} placeholder={attribute?.atSale ? t('products.atSale') : ''} />
               <button type="button" class="icon-button" title={t('common.delete')} aria-label={`${t('common.delete')} ${attribute?.name ?? ''}`} onclick={() => product.attributes = (product.attributes ?? []).filter(entry => entry.attributeId !== item.attributeId)}><Trash2 size={16} /></button></div>
               <datalist id={`${editorId}-values-${item.attributeId}`}>{#each attribute?.values ?? [] as value}<option {value}></option>{/each}</datalist>
             </div>

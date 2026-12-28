@@ -19,7 +19,7 @@
   import { toast } from '../lib/ui/toast.svelte.ts';
   import { setNavigationGuard } from '../lib/router.svelte';
   import FormulaQtyDialog from './parts/FormulaQtyDialog.svelte';
-  import { formulaOf, listAttributes, type Attribute, type CategoryInfo } from '../lib/catalog/catalog';
+  import { listAttributes, salePlan, type Attribute, type CategoryInfo } from '../lib/catalog/catalog';
 
   let { documentId = null, kind = 'invoice', sourceDocumentId, onclose, onsaved, ondeleted }: {
     documentId?: number | null; kind?: DocumentKind; sourceDocumentId?: number | null;
@@ -212,8 +212,8 @@
     if (!commercialEditable || busy || lines.length >= 1000) return;
     const price = productPrice(product);
     if (price === undefined) { productError = `${t('documents.unitPrice')}: ${t('common.required')}`; return; }
-    // Products sold by a formula (length, volume…) first ask for the pieces and sizes.
-    if (!computed && formulaOf(product, categories)) { formulaProduct = product; formulaOpen = true; return; }
+    // Products sold by length, area or volume, or with counter attributes, first ask for the pieces and values.
+    if (!computed && salePlan(product, categories, attributes)) { formulaProduct = product; formulaOpen = true; return; }
     lines.push({ id: lineKey--, productId: product.id, sku: product.sku, name: product.name, unit: product.unit, qty: computed?.qty ?? 1000, unitPrice: price, taxRate: product.taxRate, discount: 0, totalHt: 0, totalTax: 0, totalTtc: 0, ...(computed?.detail ? { detail: computed.detail } : {}) });
   }
 
@@ -427,7 +427,7 @@
   </form>
 </Dialog>
 
-<FormulaQtyDialog bind:open={formulaOpen} product={formulaProduct} formula={formulaProduct ? formulaOf(formulaProduct, categories) : ''} {attributes} onconfirm={computed => { if (formulaProduct) addProduct(formulaProduct, computed); }} />
+<FormulaQtyDialog bind:open={formulaOpen} product={formulaProduct} {categories} {attributes} onconfirm={computed => { if (formulaProduct) addProduct(formulaProduct, computed); }} />
 
 <Dialog bind:open={paymentOpen} title={t('documents.addPayment')} busy={pending}>
   <form onsubmit={(event) => { event.preventDefault(); void pay(); }}>
