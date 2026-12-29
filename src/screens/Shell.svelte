@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Store, ShoppingBasket, Wallet, Package, Boxes, Files, UsersRound, ChartNoAxesCombined, ShieldCheck, Settings2, Printer, SlidersHorizontal, LogOut, Activity, RefreshCw, PanelLeftClose, PanelLeftOpen, LayoutDashboard, Truck } from 'lucide-svelte';
+  import { Store, ShoppingBasket, Wallet, Package, Boxes, Files, UsersRound, ChartNoAxesCombined, ShieldCheck, Settings2, Printer, LogOut, RefreshCw, PanelLeftClose, PanelLeftOpen, LayoutDashboard, Truck } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte';
   import { can, session, logout } from '../lib/session.svelte';
   import { router, navigate, confirmNavigation, type Route } from '../lib/router.svelte';
@@ -21,7 +21,6 @@
   import Users from './Users.svelte';
   import Settings from './Settings.svelte';
   import Templates from './Templates.svelte';
-  import Preferences from './Preferences.svelte';
   import Dashboard from './Dashboard.svelte';
   import CustomerDetail from './CustomerDetail.svelte';
   import NotificationCenter from './NotificationCenter.svelte';
@@ -31,7 +30,6 @@
   let error = $state('');
   let cartDirty = $state(false);
   let loggingOut = $state(false);
-  let activity = $state(false);
   let collapsed = $state(readCollapsed());
   function readCollapsed() { try { return localStorage.getItem('stockeasy.sidebar') === 'collapsed'; } catch { return false; } }
   function toggleSidebar() { collapsed = !collapsed; try { localStorage.setItem('stockeasy.sidebar', collapsed ? 'collapsed' : 'expanded'); } catch {} }
@@ -52,14 +50,13 @@
     { heading:'administration', items:[
       { route:'templates', icon:Printer, allowed:can('templates.edit') },
       { route:'users', icon:ShieldCheck, allowed:can('users.manage') && !session.noLogin },
-      { route:'settings', icon:Settings2, allowed:can('settings.edit') },
-      { route:'preferences', icon:SlidersHorizontal, allowed:true } ] }
+      { route:'settings', icon:Settings2, allowed:true } ] }
   ].map(group => ({ ...group, items:group.items.filter(item => item.allowed) })).filter(group => group.items.length));
   const menu = $derived(groups.flatMap(group => group.items));
   const initials = $derived((session.user?.displayName || session.user?.username || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]?.toLocaleUpperCase()).join(''));
   const customerPage = $derived(router.current === 'customer' && (can('documents.view') || can('customers.debts')));
   const supplierPage = $derived(router.current === 'supplier' && can('supply.view'));
-  const page = $derived(customerPage ? 'customer' : supplierPage ? 'supplier' : menu.some(item => item.route === router.current) ? router.current : menu[0]?.route ?? 'preferences');
+  const page = $derived(customerPage ? 'customer' : supplierPage ? 'supplier' : menu.some(item => item.route === router.current) ? router.current : menu[0]?.route ?? 'settings');
   const navPage = $derived(page === 'customer' ? 'customers' : page === 'supplier' ? 'supply' : page);
   async function initialize() {
     loading = true; error = '';
@@ -112,12 +109,10 @@
       {:else if page === 'documents'}<Documents kind={!can('documents.view') && can('stock.receive') ? 'receipt' : undefined}/>
       {:else if page === 'customers'}<Customers/>
       {:else if page === 'journal'}
-        {#if can('journal.activity') && can('journal.view')}<div class="page journal-tabs"><nav class="tabs" aria-label={t('nav.journal')}><button class:active={!activity} onclick={() => activity = false}><ChartNoAxesCombined size={17}/>{t('nav.journal')}</button><button class:active={activity} onclick={() => activity = true}><Activity size={17}/>{t('nav.activity')}</button></nav></div>{/if}
-        {#if activity || !can('journal.view')}<ActivityLog/>{:else}<Journal/>{/if}
+        {#if can('journal.view')}<Journal/>{:else}<ActivityLog/>{/if}
       {:else if page === 'users'}<Users/>
       {:else if page === 'settings'}<Settings/>
-      {:else if page === 'templates'}<Templates/>
-      {:else if page === 'preferences'}<Preferences/>{/if}
+      {:else if page === 'templates'}<Templates/>{/if}
     {/if}
   </main>
 </div>
@@ -147,6 +142,5 @@
   .crumb-sep { color:var(--border); }
   .register-pill { gap:.5rem; }
   .topbar-actions { display:flex; align-items:center; gap:.35rem; }
-  .journal-tabs { padding-bottom:0; }
   @media (max-width: 850px) { .collapse-toggle, .user-chip { display:none; } .sidebar-footer { display:flex; } }
 </style>

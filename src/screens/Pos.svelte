@@ -176,13 +176,20 @@
   const firstTile = () => grid?.querySelector<HTMLButtonElement>('button:not(:disabled)');
   $effect(() => { if (active) readyForNext(); });
   function searchKeys(event:KeyboardEvent) {
-    if (event.key === 'ArrowDown') { event.preventDefault(); firstTile()?.focus(); }
-    else if (event.key === 'Escape' && query) { event.preventDefault(); query = ''; void search(true); }
+    if (event.key === 'Escape' && query) { event.preventDefault(); query = ''; void search(true); }
     // Enter on an empty box moves on to the payment.
     else if (event.key === 'Enter' && !query.trim() && lines.length) { event.preventDefault(); payButton?.focus(); }
   }
+  // The article the arrows were last on, to come back to it.
+  let lastTile:HTMLElement|undefined;
   function shortcuts(event:KeyboardEvent) {
     if (!active || document.querySelector('dialog[open]')) return;
+    // Arrows go to the articles wherever the focus is; inside the grid it has already moved.
+    if (event.key.startsWith('Arrow') && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const tile = lastTile?.isConnected && !lastTile.matches(':disabled') ? lastTile : firstTile();
+      if (tile && !grid?.contains(document.activeElement)) { event.preventDefault(); tile.focus(); }
+      return;
+    }
     if (event.key === 'F2') { event.preventDefault(); toSearch(); }
     else if (event.key === 'F9' && payButton && !payButton.disabled) { event.preventDefault(); paymentOpen = true; }
   }
@@ -269,7 +276,7 @@
   {#if !session.noRegisters && !register.current && !register.loading}<div class="alert"><span>{t(autoRegister() ? 'pos.registerAutoFailed' : 'pos.registerRequired')}</span><button onclick={() => navigate('registers')}>{t('pos.openRegister')}</button></div>{/if}
   {#if lastSale}<div class="sale-complete" role="status"><div><strong>{t('pos.saleComplete')} · {lastSale.number}</strong><p>{t('pos.change')}: {group(fixed(lastSale.change,decimals))} {symbol}</p></div><button onclick={() => lastSale && printTicket(lastSale.id)} disabled={busy}><Printer size={18}/>{t('common.print')}</button></div>{/if}
   {#if showCategories}
-  <div id="pos-categories" class="pill-row" role="group" aria-label={t('products.category')} use:arrowKeys>
+  <div id="pos-categories" class="pill-row" role="group" aria-label={t('products.category')}>
     <button type="button" class="pill" aria-pressed={categoryId === null} onclick={() => { categoryId = null; void search(true); }}>{t('common.all')}</button>
     {#each categories as category (category.id)}<button type="button" class="pill" aria-pressed={categoryId === category.id} onclick={() => { categoryId = category.id; void search(true); }}>{category.name}</button>{/each}
   </div>
@@ -279,7 +286,7 @@
       <form class="toolbar" onsubmit={scan}><div class="search search-field">{#if useBarcodes}<ScanBarcode size={20}/>{:else}<Search size={20}/>{/if}<input bind:this={searchInput} onkeydown={searchKeys} aria-label={t(useBarcodes ? 'pos.search' : 'pos.searchName')} placeholder={t(useBarcodes ? 'pos.search' : 'pos.searchName')} bind:value={query} oninput={() => void search(true)} autocomplete="off"/></div>{#if categories.length}<button type="button" class="category-toggle" class:filtering={categoryId !== null} aria-expanded={showCategories} aria-controls="pos-categories" onclick={() => showCategories = !showCategories}><Tags size={18}/>{categories.find(category => category.id === categoryId)?.name ?? t('products.category')}{#if showCategories}<ChevronUp size={16}/>{:else}<ChevronDown size={16}/>{/if}</button>{/if}<button type="button" onclick={recent} disabled={busy}><History size={18}/>{t('pos.recentTickets')}</button></form>
       {#if loading}<p role="status" class="muted">{t('common.loading')}</p>{/if}
       <p class="keys muted">{t('pos.keys')}</p>
-      <div class="product-grid" aria-busy={loading} bind:this={grid} use:arrowKeys={toSearch}>
+      <div class="product-grid" aria-busy={loading} bind:this={grid} data-arrows use:arrowKeys={toSearch} onfocusin={(event) => lastTile = event.target as HTMLElement}>
         {#each products as product}<button class="product-tile" disabled={busy || paymentOpen} onclick={() => add(product)}><span class="product-code">{#if useBarcodes}<ScanBarcode size={20}/>{/if}<span>{product.sku}</span><Plus size={16}/></span><strong>{product.name}</strong>{#if product.variantCount}<span class="product-stock">{t('pos.variantCount',{count:product.variantCount})}</span>{:else}{#if !stockIgnored()}<span class="product-stock">{quantity(product.stockQty)} {product.unit}</span>{/if}<span class="price">{group(fixed(product.prices.find(price => price.priceLevelId === priceLevelId)?.price ?? 0,decimals))} {symbol}</span>{/if}</button>{/each}
       </div>
       {#if !loading && !products.length}<div class="empty-state"><ShoppingBasket size={35}/><p>{t('pos.noResults')}</p></div>{/if}
@@ -364,7 +371,6 @@
   .product-stock { color:var(--muted); font-size:.8rem; }
   .category-toggle.filtering { border-color:var(--primary); color:var(--primary); }
   .keys { font-size:.8rem; margin:0 0 .5rem; }
-  .product-tile:focus-visible { outline:3px solid var(--primary); outline-offset:2px; }
   .whole-qty { width:5rem; text-align:center; }
   .line-detail { color:var(--muted); font-weight:500; margin-inline-start:.35em; }
   .product-tile strong { font-weight:600; }

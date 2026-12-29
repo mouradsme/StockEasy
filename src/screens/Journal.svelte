@@ -2,7 +2,7 @@
   import DateInput from '../lib/ui/DateInput.svelte';
   import { displayDate } from '../lib/dates';
   import { date as formatDate, money } from '../lib/format';
-  import { ChevronLeft, ChevronRight, CalendarDays, TrendingUp, Undo2, Wallet, Receipt } from 'lucide-svelte';
+  import { ChevronLeft, ChevronRight, CalendarDays, TrendingUp, Undo2, Wallet, Receipt, Search, X } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { formatError } from '../lib/errors';
   import { t, hasTranslation, locale } from '../lib/i18n.svelte';
@@ -20,6 +20,8 @@
   let customFrom = $state(today);
   let customTo = $state(today);
   let kind = $state('');
+  let query = $state('');
+  const searching = $derived(query.trim() !== '');
   let rows = $state<Row[]>([]);
   let summary = $state<Summary | null>(null);
   let pending = $state(false);
@@ -63,28 +65,29 @@
     period = next;
   }
 
-  async function load(from: string, to: string, selected: string) {
+  async function load(from: string, to: string, selected: string, search: string) {
     const request = ++revision;
     pending = true; error = '';
     try {
       if (from > to) throw new Error('errors.invalidDate');
-      const result = await execute<{ rows: Row[]; summary: Summary }>('sales_journal', { from, to, kinds: selected ? [selected] : null, userId: null });
+      const result = await execute<{ rows: Row[]; summary: Summary }>('sales_journal', { from, to, kinds: selected ? [selected] : null, userId: null, search: search || null });
       if (request === revision) { rows = result.rows; summary = result.summary; }
     } catch (cause) { if (request === revision) { error = formatError(cause); rows = []; summary = null; } }
     finally { if (request === revision) pending = false; }
   }
   $effect(() => {
-    const { from, to } = range; const selected = kind;
-    if (can('journal.view')) void load(from, to, selected);
+    const { from, to } = range; const selected = kind; const search = query.trim();
+    if (can('journal.view')) void load(from, to, selected, search);
     return () => { revision++; };
   });
   function methodLabel(method: string) { return t(hasTranslation(`journal.${method}`) ? `journal.${method}` : 'journal.other'); }
 </script>
 
 <section class="page" aria-busy={pending}>
-  <header class="page-header"><h1>{t('journal.title')}</h1></header>
   {#if !can('journal.view')}<p class="alert error" role="alert">{t('errors.denied')}</p>
   {:else}
+    <div class="search-field section"><Search size={18} /><input autocomplete="off" aria-label={t('journal.search')} placeholder={t('journal.search')} maxlength={200} bind:value={query} />{#if query}<button type="button" class="icon-button ghost" aria-label={t('common.clear')} title={t('common.clear')} onclick={() => query = ''}><X size={16} /></button>{/if}</div>
+    {#if searching}<p class="muted">{t('journal.searchAll')}</p>{:else}
     <div class="pill-row section" role="group" aria-label={t('journal.period')}>
       {#each ['day', 'week', 'month', 'custom'] as const as item}<button type="button" class="pill" aria-pressed={period === item} onclick={() => choose(item)}>{t(`journal.period_${item}`)}</button>{/each}
     </div>
@@ -100,6 +103,7 @@
         <button type="button" class="row-action" aria-label={t(`journal.next_${period}`)} onclick={() => shift(1)}>{t(`journal.next_${period}`)}<ChevronRight size={20} /></button>
         {#if !isCurrent}<button type="button" class="primary" onclick={() => anchor = today}>{t(`journal.back_${period}`)}</button>{/if}
       </div>
+    {/if}
     {/if}
     {#if error}<p class="alert error" role="alert">{error}</p>{/if}
     {#if summary}
@@ -119,7 +123,7 @@
       <tbody>{#each rows as row (row.id)}
         {@const credit = row.kind === 'credit'}
         <tr class={credit ? 'bar-danger' : 'bar-success'}><td class="nowrap">{formatDate(row.date)}</td><td>{#if credit}<span class="tone-pill danger"><Undo2 size={15} />{t('documents.credit')}</span>{:else}<span class="kind"><Receipt size={15} />{t(`documents.${row.kind}`)}</span>{/if}</td><td><strong>{row.number}</strong></td><td>{row.customerName ?? t('pos.walkIn')}</td><td>{row.userName ?? '—'}</td><td class="numeric amount" class:negative={credit}>{credit ? '−' : ''}{money(row.totalTtc)}</td><td class="numeric">{#if row.paid >= row.totalTtc}<span class="paid">✓ {t('journal.fullyPaid')}</span>{:else}{money(row.paid)}<span class="sub-line">{t('journal.leftToPay', { amount: money(row.totalTtc - row.paid) })}</span>{/if}</td></tr>
-      {:else}<tr><td colspan="7" class="empty-state">{t(pending ? 'common.loading' : 'journal.empty')}</td></tr>{/each}</tbody>
+      {:else}<tr><td colspan="7" class="empty-state">{t(pending ? 'common.loading' : searching ? 'journal.noMatch' : 'journal.empty')}</td></tr>{/each}</tbody>
     </table></div>
   {/if}
 </section>

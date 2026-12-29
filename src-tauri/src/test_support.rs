@@ -429,6 +429,24 @@ fn payment_caps_closed_session_and_paid_cancellation_are_enforced() {
 }
 
 #[test]
+fn journal_search_finds_sales_by_customer_article_number_and_amount() {
+    let state = setup();
+    let product_id = product(&state, "Béton armé", 12345, 5000);
+    let customer = call(&state, "save_customer", json!({"name":"Karim Haddad","phone":"0550 12 34 56","email":"","address":"Oran","nif":"","nis":"","rc":"","ai":"","priceLevelId":null,"active":true,"id":null}))["id"].clone();
+    let session = open(&state, 1, 0);
+    let mut payload = checkout(session, product_id, 1000, 12345, json!([{"method":"cash","amount":12345}]));
+    payload["customerId"] = customer;
+    let ticket = call(&state, "pos_checkout", payload);
+    call(&state, "pos_checkout", checkout(session, product_id, 1000, 12345, json!([{"method":"cash","amount":12345}])));
+    let found = |search: &str| call(&state, "sales_journal", json!({"from":"2000-01-01","to":"2000-01-01","kinds":null,"userId":null,"search":search}))["rows"].as_array().unwrap().len();
+    assert_eq!(found(""), 0);
+    for search in ["karim", "haddad oran", "0550", "beton karim", ticket["number"].as_str().unwrap()] { assert!(found(search) >= 1, "{search}"); }
+    assert_eq!(found("karim beton"), 1);
+    assert_eq!(found("123,45"), 2);
+    assert_eq!(found("karim nothing"), 0);
+}
+
+#[test]
 fn journals_count_original_sale_once_even_after_conversion() {
     let state = setup();
     let product_id = product(&state, "P", 100, 1000);

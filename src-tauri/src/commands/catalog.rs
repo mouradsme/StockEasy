@@ -319,7 +319,7 @@ fn convert_sizes(connection: &Connection, attribute_id: i64, from: &str, to: &st
 /// Accented letters typed or left out match each other. SQLite's LIKE already ignores the case of plain letters.
 const ACCENTS: [(char, char); 12] = [('é', 'e'), ('è', 'e'), ('ê', 'e'), ('É', 'e'), ('È', 'e'), ('à', 'a'), ('â', 'a'), ('î', 'i'), ('ï', 'i'), ('ô', 'o'), ('û', 'u'), ('ç', 'c')];
 
-fn folded(word: &str) -> String {
+pub(super) fn folded(word: &str) -> String {
     word.chars().map(|letter| ACCENTS.iter().find(|(from, _)| *from == letter).map_or(letter, |(_, to)| *to)).collect()
 }
 

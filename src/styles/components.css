@@ -364,3 +364,6 @@ input.switch:checked::after { transform: translateX(1.5rem); }
 .theme-swatch[data-swatch='nuit'] { --sw-side: #0b100f; --sw-bg: #111716; --sw-surface: #1a2220; --sw-primary: #74d6a6; }
 .size-sample { font-family: var(--font-heading); font-weight: 800; line-height: 1; }
 .size-sample.normal { font-size: 16px; } .size-sample.large { font-size: 21px; } .size-sample.xlarge { font-size: 27px; }
+/* Where the arrows or the pointer are, in lists walked with the keyboard. */
+[data-arrows] button:hover:not(:disabled), [data-arrows] button:focus-visible:not(:disabled) { background: var(--primary); border-color: var(--primary); color: var(--surface); outline: 3px solid var(--primary); outline-offset: 2px; }
+[data-arrows] button:hover:not(:disabled) *, [data-arrows] button:focus-visible:not(:disabled) * { color: inherit; }

@@ -113,6 +113,12 @@
         <div class="form-grid">
           {#if !creating}<div class="field"><label for={`${editorId}-sku`}>{t('products.sku')}</label><input id={`${editorId}-sku`} bind:value={product.sku} maxlength={100} placeholder={t('products.skuAuto')} aria-describedby={`${editorId}-sku-help`} /><span id={`${editorId}-sku-help`} class="field-help">{t('products.skuHelp')}</span></div>{/if}
           <label class="field">{t('products.name')}<input bind:value={product.name} required maxlength={300} /></label>
+          {#if id === null && can('stock.adjust')}<label class="field" for={`${editorId}-initial`}>{t('products.initialStock')}<QtyInput id={`${editorId}-initial`} bind:value={initialStock} min={0} required /></label>{/if}
+        </div>
+        <!-- Closed to keep the form short; a wrong value inside opens it so the browser can point at it. -->
+        <details class="more" oninvalidcapture={(event) => event.currentTarget.open = true}>
+          <summary>{t('supply.moreDetails')}</summary>
+          <div class="form-grid">
           <div class="field"><label for={`${editorId}-unit`}>{t('products.unit')}</label><select id={`${editorId}-unit`} bind:value={product.unit} required>{#each UNITS as unit}<option value={unit}>{t(`products.unit${unit}`)}</option>{/each}</select></div>
           <label class="field">{t('products.category')}<select bind:value={product.categoryId} onchange={() => { const unit = categories.find(category => category.id === product.categoryId)?.unit; if (unit && creating) product.unit = unit; }}><option value={null}>{t('common.none')}</option>{#each categories as category}<option value={category.id}>{category.name}</option>{/each}</select></label>
           {#if brands.length}<label class="field">{t('products.brand')}<select bind:value={product.brandId}><option value={null}>{t('common.none')}</option>{#each brands as brand}<option value={brand.id}>{brand.name}</option>{/each}</select></label>{/if}
@@ -121,9 +127,9 @@
           {#if !creating}<label class="field" for={`${editorId}-tax`}>{t('products.tax')}<MoneyInput id={`${editorId}-tax`} bind:value={product.taxRate} min={0} max={10000} required /></label>
           <label class="field" for={`${editorId}-minimum`}>{t('products.minStock')}<QtyInput id={`${editorId}-minimum`} bind:value={product.minStock} min={0} required /></label>
           {/if}
-          {#if id === null && can('stock.adjust')}<label class="field" for={`${editorId}-initial`}>{t('products.initialStock')}<QtyInput id={`${editorId}-initial`} bind:value={initialStock} min={0} required /></label>{/if}
           {#if !creating}<label class="checkbox"><input type="checkbox" bind:checked={product.active} />{t('products.active')}</label>{/if}
-        </div>
+          </div>
+        </details>
         {#if creating}<p class="field-help">{t('products.newDefaults', { tax: (defaultTax / 100).toLocaleString(), minimum: generalMinimum / 1000 })}</p>{/if}
       </fieldset>
       {#if product.parentId}<p class="field-help variant-of">{t('products.variantOf')} {#if onedit}<button type="button" class="link-button" onclick={() => onedit?.(product.parentId ?? null)}>{parentName}</button>{:else}<strong>{parentName}</strong>{/if}</p>{/if}
@@ -165,6 +171,8 @@
 </section>
 
 <style>
+  .more summary { cursor:pointer; font-weight:600; color:var(--primary); padding-block:.35rem; }
+  .more[open] summary { margin-bottom:.75rem; }
   .attribute-row { flex-wrap: nowrap; }
   .variant-of { margin-block: .5rem; }
   .size-unit { width: auto; }

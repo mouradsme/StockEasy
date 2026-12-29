@@ -1,4 +1,4 @@
-export const routes = ['dashboard', 'customer', 'pos', 'registers', 'products', 'stock', 'documents', 'customers', 'supply', 'supplier', 'journal', 'users', 'settings', 'templates', 'preferences'] as const;
+export const routes = ['dashboard', 'customer', 'pos', 'registers', 'products', 'stock', 'documents', 'customers', 'supply', 'supplier', 'journal', 'users', 'settings', 'templates'] as const;
 export type Route = typeof routes[number];
 export const router = $state<{ current: Route; params: Record<string, string> }>({ current: 'dashboard', params: {} });
 export const route = router;

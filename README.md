@@ -57,7 +57,7 @@ A separate build for a shop where nobody should ever sign in. It opens straight 
 npm run build:no-login
 ```
 
-The installer is written to `src-tauri/target/release/bundle/nsis/` as `StockEasy_<version>_x64-no-login-setup.exe`. Use `npm run dev:no-login` to run it in development. The release workflow publishes it next to the normal installer.
+The installer is written to `src-tauri/target/release/bundle/nsis/` as `StockEasy_<version>_x64-no-login-setup.exe`. Use `npm run dev:no-login` to run it in development. The release workflow does not build it; build it locally.
 
 It is the same application to Windows: it installs over the normal version and uses the same database. A database with sign-in turned on opens directly (into the owner, or the first active administrator if the owner is disabled or has limited rights). Accounts and the sign-in setting are left unchanged, so reinstalling the normal version asks for passwords again; a shop first set up without sign-in has no password to ask for and keeps opening directly. Anyone who can use the computer has full access.
 
@@ -71,7 +71,7 @@ For a shop that does not keep a till at all. It has no sign-in either, and on to
 npm run build:no-registers
 ```
 
-The installer is `StockEasy_<version>_x64-no-registers-setup.exe`, in the same folder; `npm run dev:no-registers` runs it in development. Like the no-login version it replaces the installed StockEasy and uses the same database: till history from another version is kept but not shown. With no till there is no expected cash, no counted difference, and supplier payments in cash are not checked against a drawer.
+The installer is `StockEasy_<version>_x64-no-registers-setup.exe`, in the same folder; `npm run dev:no-registers` runs it in development. It is the installer the release workflow publishes. Like the no-login version it replaces the installed StockEasy and uses the same database: till history from another version is kept but not shown. With no till there is no expected cash, no counted difference, and supplier payments in cash are not checked against a drawer.
 
 The switch is the `no-registers` cargo feature, independent of `no-login`: `npm run tauri build -- --features no-registers` gives a build with sign-in and no registers. Tests: `npm run test:rust`, `npm run test:rust:no-registers`, then `npm run test:ui:build:no-registers` and `npm run test:ui:no-registers`.
 

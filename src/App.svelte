@@ -5,7 +5,8 @@
   import { t, languages, locale, setLanguage } from './lib/i18n.svelte';
   import { errorMessage } from './lib/errors';
   import { session, loadSession } from './lib/session.svelte';
-  import { loadSettings } from './lib/settings.svelte';
+  import { loadSettings, settings, setting } from './lib/settings.svelte';
+  import { applyCursor, DEFAULT_CURSOR } from './lib/cursor';
   import { refreshRegister } from './lib/register.svelte';
   import Toast from './lib/ui/Toast.svelte';
   import Setup from './screens/Setup.svelte';
@@ -32,6 +33,7 @@
     finally { loading = false; }
   }
   onMount(startup);
+  $effect(() => applyCursor(settings.loaded ? { size: setting('cursor.size', DEFAULT_CURSOR.size), color: setting('cursor.color', DEFAULT_CURSOR.color) } : undefined));
 </script>
 
 <svelte:head><title>{t('common.appName')}</title></svelte:head>

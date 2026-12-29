@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Save, RefreshCw, DatabaseZap, Store, Coins, ShoppingBasket, Package, Printer, Wrench, Wand2, CircleCheck, CircleAlert, FileText, Undo2 } from 'lucide-svelte';
-  import { loadDemoData, loadDemoSales, demoCompany } from '../lib/demo';
+  import { Save, RefreshCw, DatabaseZap, Store, Coins, ShoppingBasket, Package, Printer, Wrench, SlidersHorizontal, Wand2, CircleCheck, CircleAlert, FileText, Undo2 } from 'lucide-svelte';
   import { execute } from '../lib/api';
   import { errorMessage } from '../lib/errors';
   import { t } from '../lib/i18n.svelte';
@@ -15,17 +14,22 @@
   import MoneyInput from '../lib/ui/MoneyInput.svelte';
   import ToggleRow from '../lib/ui/ToggleRow.svelte';
 
-  const sections = [
+  import Preferences from './Preferences.svelte';
+  import { CURSOR_COLORS, CURSOR_SIZES, cursorImage, cursorValue } from '../lib/cursor';
+
+  const allSections = [
     { id: 'shop', icon: Store },
     { id: 'money', icon: Coins },
     { id: 'sales', icon: ShoppingBasket },
     { id: 'stock', icon: Package },
     { id: 'printing', icon: Printer },
     { id: 'advanced', icon: Wrench },
+    { id: 'preferences', icon: SlidersHorizontal }, // each person's own: theme, language, password
   ] as const;
-  type Section = typeof sections[number]['id'];
+  type Section = typeof allSections[number]['id'];
+  const sections = allSections.filter(item => item.id === 'preferences' || can('settings.edit'));
   const uid = $props.id();
-  let section = $state<Section>(sections.some(item => item.id === router.params.tab) ? router.params.tab as Section : 'shop');
+  let section = $state<Section>(sections.some(item => item.id === router.params.tab) ? router.params.tab as Section : sections[0].id);
   let values = $state<Record<string, string>>({});
   let original = $state('');
   let loading = $state(true);
@@ -44,31 +48,6 @@
   const flag = (key: string) => () => values[key] === '1';
   const setFlag = (key: string) => (next: boolean) => { values[key] = next ? '1' : '0'; saved = false; };
 
-  const showDemo = import.meta.env.DEV;
-  let demoStock = $state(true);
-  let demoCompanyFill = $state(true);
-  let demoSales = $state(true);
-  let demoPending = $state(false);
-  let demoNotice = $state('');
-  let demoError = $state('');
-  async function seed() {
-    if (demoPending || pending) return;
-    demoPending = true; demoNotice = ''; demoError = '';
-    try {
-      const result = await loadDemoData({ withStock: demoStock && can('stock.adjust') });
-      if (demoCompanyFill && can('settings.edit')) {
-        const current = await execute<Record<string, string>>('get_settings');
-        const missing = Object.fromEntries(Object.entries(demoCompany).filter(([key]) => !current[key]?.trim()));
-        if (Object.keys(missing).length) { await saveSettings({ ...current, ...missing }); values = { ...current, ...missing }; original = JSON.stringify(values); }
-      }
-      demoNotice = t('settings.demoLoaded', { products: result.products, customers: result.customers, skipped: result.skipped });
-      if (demoSales && can('documents.create') && can('documents.validate')) {
-        const sales = await loadDemoSales();
-        demoNotice += ` ${t('settings.demoSalesLoaded', { documents: sales.documents, debts: sales.debts })}`;
-      }
-    } catch (cause) { demoError = errorMessage(cause); }
-    finally { demoPending = false; }
-  }
   async function load() {
     const request = ++generation; loading = true; error = ''; saved = false;
     try { const result = await execute<Record<string, string>>('get_settings'); if (request === generation) { values = result; original = JSON.stringify(result); ready = true; } }
@@ -113,12 +92,12 @@
       <div class="section-tabs" role="tablist" aria-label={t('settings.title')} aria-orientation="vertical">
         {#each sections as item, index (item.id)}
           <button type="button" role="tab" id={`${uid}-tab-${item.id}`} aria-selected={section === item.id} aria-controls={`${uid}-panel`} tabindex={section === item.id ? 0 : -1} onclick={() => choose(item.id)} onkeydown={(event) => keyNav(event, index)}>
-            <span class="tab-icon"><item.icon size={19} /></span>{t(`settings.tab_${item.id}${salesOnly(item.id)}`)}
+            <span class="tab-icon"><item.icon size={19} /></span>{t(item.id === 'preferences' ? 'settings.preferences' : `settings.tab_${item.id}${salesOnly(item.id)}`)}
           </button>
         {/each}
       </div>
 
-      <form class="section-panel" onsubmit={save} novalidate>
+      <form class="section-panel" hidden={section === 'preferences'} onsubmit={save} novalidate>
         <div id={`${uid}-panel`} role="tabpanel" aria-labelledby={`${uid}-tab-${section}`}><fieldset class="plain" disabled={pending || !editable}>
           <!-- Every section stays in the form (hidden when not shown) so edits survive switching tabs. -->
           <div data-section="shop" hidden={section !== 'shop'} class="section-panel">
@@ -133,6 +112,18 @@
               <h3>{t('settings.legal')} <span class="badge">{t('common.optional')}</span></h3>
               <p class="field-help">{t('settings.legalHelp')}</p>
               <div class="form-grid">{#each ['nif', 'nis', 'rc', 'ai'] as field}<label class="field">{t(`settings.${field}`)}<input bind:value={values[`company.${field}`]} maxlength={10000} dir="ltr" /></label>{/each}</div>
+            </div>
+            <div class="section-card">
+              <h3>{t('settings.cursor')}</h3>
+              <p class="field-help">{t('settings.cursorHelp')}</p>
+              <div class="form-grid">
+                <label class="field">{t('settings.cursorSize')}<select bind:value={values['cursor.size']}>{#each Object.keys(CURSOR_SIZES) as size}<option value={size}>{t(`settings.cursorSize_${size}`)}</option>{/each}</select></label>
+                <label class="field">{t('settings.cursorColor')}<select bind:value={values['cursor.color']} disabled={values['cursor.size'] === 'system'}>{#each CURSOR_COLORS as color}<option value={color}>{t(`settings.cursorColor_${color}`)}</option>{/each}</select></label>
+              </div>
+              <!-- Inline and !important, so the choice can be tried here before it is saved. -->
+              <div class="cursor-try" style={`cursor: ${cursorValue('arrow', values['cursor.size'], values['cursor.color']) || 'default'} !important`}>
+                {#if values['cursor.size'] !== 'system'}<img src={cursorImage(values['cursor.size'], values['cursor.color'])} alt="" />{/if}<span>{t('settings.cursorTry')}</span>
+              </div>
             </div>
           </div>
 
@@ -208,32 +199,16 @@
           </div>
         {/if}
       </form>
+      {#if section === 'preferences'}<div id={`${uid}-preferences`}><Preferences/></div>{/if}
     </div>
 
-    {#if showDemo && section === 'advanced' && can('products.edit') && can('customers.edit')}
-      <section class="demo card" aria-labelledby="demo-title">
-        <div class="demo-head"><DatabaseZap size={20} /><h2 id="demo-title">{t('settings.demoData')}</h2><span class="badge warning">{t('settings.devOnly')}</span></div>
-        <p class="field-help">{t('settings.demoDataHint')}</p>
-        {#if demoError}<p class="alert error" role="alert">{demoError}</p>{/if}{#if demoNotice}<p class="alert success" role="status">{demoNotice}</p>{/if}
-        <div class="row">
-          {#if can('stock.adjust')}<label class="checkbox"><input type="checkbox" bind:checked={demoStock} disabled={demoPending} />{t('settings.demoStock')}</label>{/if}
-          {#if can('documents.create') && can('documents.validate')}<label class="checkbox"><input type="checkbox" bind:checked={demoSales} disabled={demoPending} />{t('settings.demoSales')}</label>{/if}
-          {#if can('settings.edit')}<label class="checkbox"><input type="checkbox" bind:checked={demoCompanyFill} disabled={demoPending} />{t('settings.demoCompany')}</label>{/if}
-          <span class="spacer"></span>
-          <button type="button" class="primary" disabled={demoPending || pending} onclick={() => void seed()}><DatabaseZap size={17} />{t(demoPending ? 'common.loading' : 'settings.loadDemo')}</button>
-        </div>
-      </section>
-    {/if}
   {/if}
 </div>
 
 <style>
+  .cursor-try { display:flex; align-items:center; justify-content:center; gap:1rem; min-height:6rem; border:2px dashed var(--border); border-radius:var(--radius); background:var(--surface-alt); }
   fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; }
   .section-card .row { display: flex; flex-wrap: wrap; gap: .6rem; }
   .section-intro :global(svg) { color: var(--primary); flex-shrink: 0; margin-top: .15rem; }
   .error-text { color: var(--danger); }
-  .demo { margin-top: 1.5rem; padding: 1.1rem 1.25rem; display: grid; gap: .75rem; border-style: dashed; }
-  .demo-head { display: flex; align-items: center; gap: .6rem; }
-  .demo-head h2 { font-size: 1.05rem; }
-  .demo .field-help { margin: 0; }
 </style>
